@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.0](https://github.com/gofhir/models/compare/r4/v2.10.0...r4/v2.11.0) (2026-12-17)
+
+
+### Features
+
+* the XML narrative keeps the author's XHTML and rejects ill-formed div content ([#105](https://github.com/gofhir/models/issues/105)) ([7fdb180](https://github.com/gofhir/models/commit/7fdb18014a39fea572e9ade65114eec16e7c6c36)), closes [#94](https://github.com/gofhir/models/issues/94) [#95](https://github.com/gofhir/models/issues/95) [#96](https://github.com/gofhir/models/issues/96) [#97](https://github.com/gofhir/models/issues/97) [#102](https://github.com/gofhir/models/issues/102)
+
 ## [2.10.0](https://github.com/gofhir/models/compare/r4/v2.9.0...r4/v2.10.0) (2026-10-14)
 
 
