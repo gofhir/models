@@ -16493,9 +16493,12 @@ func (d Narrative) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if d.Id != nil {
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *d.Id})
 	}
-	if err := e.EncodeToken(start); err != nil {
-		return err
-	}
+	// The element carries xhtml, which the encoder cannot write as given. The
+	// children go into a buffer through a sub-encoder, the xhtml bytes are added
+	// to it as they are, and the buffer is the parent's inner XML.
+	parent := e
+	kids := newXMLChildren()
+	e = kids.encoder
 
 	for _, item := range d.Extension {
 		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
@@ -16505,11 +16508,11 @@ func (d Narrative) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := xmlEncodePrimitiveCode(e, "status", d.Status, d.StatusExt); err != nil {
 		return err
 	}
-	if err := xmlEncodeRawXHTML(e, "div", d.Div); err != nil {
+	if err := kids.encodeRawXHTML("div", d.Div); err != nil {
 		return err
 	}
 
-	return e.EncodeToken(start.End())
+	return kids.encodeInto(parent, start)
 }
 
 // MarshalXML serializes ParameterDefinition to FHIR-conformant XML.

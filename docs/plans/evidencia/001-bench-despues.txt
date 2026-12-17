@@ -1,0 +1,8 @@
+# go test -run '^$' -bench BenchmarkNarrativeCorpusXMLToJSON -benchmem -count=5 . (conformance), 17-11-2026, despues de implementar (revision adversarial ronda 1)
+# ATENCION: corrida con la maquina cargada (load average ~25, otros procesos); los ns/op no son comparables con el antes. B/op y allocs/op no dependen de la carga.
+BenchmarkNarrativeCorpusXMLToJSON-12    	       4	 273923760 ns/op	144267876 B/op	 2216139 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       4	 265257542 ns/op	144497158 B/op	 2216155 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       4	 258600406 ns/op	144401462 B/op	 2216160 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       4	 280126625 ns/op	145036318 B/op	 2216169 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       4	 307547834 ns/op	144685410 B/op	 2216182 allocs/op
+           489504768  maximum resident set size

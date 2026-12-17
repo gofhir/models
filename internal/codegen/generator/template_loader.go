@@ -693,6 +693,18 @@ func xmlTemplateFuncMap() template.FuncMap {
 			return false
 		},
 
+		// hasXHTML reports whether a type has a scalar element of FHIR type
+		// xhtml, as the StructureDefinition says (element type code "xhtml").
+		// Those types are written through a buffer so the xhtml goes out verbatim.
+		"hasXHTML": func(t *analyzer.AnalyzedType) bool {
+			for _, prop := range t.Properties {
+				if prop.FHIRType == "xhtml" && !prop.IsArray {
+					return true
+				}
+			}
+			return false
+		},
+
 		// xmlPrimitiveArrayFunc maps a Go array type to the XML primitive array encoding function name.
 		"xmlPrimitiveArrayFunc": func(goType string) string {
 			// "[]*string" -> "string": repeating primitives are slices of

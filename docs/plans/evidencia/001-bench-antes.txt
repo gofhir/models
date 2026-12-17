@@ -1,0 +1,7 @@
+# go test -run '^$' -bench BenchmarkNarrativeCorpusXMLToJSON -benchmem -count=5 . (conformance), 17-11-2026, antes de implementar
+BenchmarkNarrativeCorpusXMLToJSON-12    	       7	 164713720 ns/op	140090640 B/op	 2215783 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       7	 167338518 ns/op	139657827 B/op	 2215752 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       7	 166065726 ns/op	139913499 B/op	 2215783 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       7	 164052202 ns/op	140685781 B/op	 2215798 allocs/op
+BenchmarkNarrativeCorpusXMLToJSON-12    	       7	 165399988 ns/op	139994089 B/op	 2215767 allocs/op
+           471859200  maximum resident set size

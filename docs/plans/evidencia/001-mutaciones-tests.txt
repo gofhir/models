@@ -1,0 +1,14 @@
+M1 O1 ignores attributes: KILLED ['--- FAIL: TestNarrativeC2Classifier (0.00s)', '--- FAIL: TestNarrativeC2Classifier/cr-literal:_source_CR,_HL7_LF (0.00s)', '--- FAIL: TestNarrativeC2Classifier/cr:_HL7_has_the_CR_and_the_source_the_LF_(not_cr-literal) (0.00s)', '--- FAIL: TestNarrativeC2Classifier/cr-literal_in_an_attribute,_two_CR (0.00s)']
+M2 O1 collapses whitespace: KILLED ['--- FAIL: TestNarrativeC2Classifier (0.00s)', '--- FAIL: TestNarrativeC2Classifier/whitespace:_more_in_ours (0.00s)', '--- FAIL: TestNarrativeC2Classifier/whitespace:_more_in_HL7 (0.00s)', '--- FAIL: TestNarrativeC2Classifier/CR_in_text_is_whitespace (0.00s)']
+M3 O1 ignores element namespace: KILLED ['--- FAIL: TestOracleO1 (0.00s)']
+M4 O2 misses expanded duplicates: KILLED ['--- FAIL: TestOracleO2 (0.00s)']
+M5 O2 misses undeclared prefixes: KILLED ['--- FAIL: TestOracleO2 (0.00s)', '--- FAIL: TestOracleO2MutantsAreBlind (0.00s)']
+M6 shape always self-closed: BUILD-FAIL []
+M7 classifier says whitespace: KILLED ['--- FAIL: TestNarrativeC2Classifier (0.00s)', '--- FAIL: TestNarrativeC2Classifier/equal (0.00s)', '--- FAIL: TestNarrativeC2Classifier/cr-literal:_source_CR,_HL7_LF (0.00s)', '--- FAIL: TestNarrativeC2Classifier/cr:_HL7_has_the_CR_and_the_source_the_LF_(not_cr-literal) (0.00s)']
+M8 cr-literal bidirectional: KILLED ['--- FAIL: TestNarrativeC2Classifier (0.00s)', '--- FAIL: TestNarrativeC2Classifier/cr:_HL7_has_the_CR_and_the_source_the_LF_(not_cr-literal) (0.00s)']
+M9 count-differs without C1 PATTERN-MISMATCH 3
+real 7.90
+user 8.11
+sys 3.91
+M6 shape always self-closed: KILLED ['--- FAIL: TestNarrativeShapeDetector (0.00s)', '--- FAIL: TestNarrativeShapeDetector/self-closed (0.00s)', '--- FAIL: TestNarrativeShapeDetector/space_before_slash (0.00s)']
+M9 count-differs without C1: KILLED ['--- FAIL: TestNarrativeCountDiffers (0.00s)']

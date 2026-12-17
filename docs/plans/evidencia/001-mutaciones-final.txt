@@ -1,0 +1,25 @@
+# Corrida final de mutaciones, 17-11-2026, después de M1/L1/L2. Script: 001-mutate_final.py
+P1 URI written as prefix (#94): KILLED ['TestNarrativeDecoderContract', 'TestNarrativeGeneratedDivs', 'TestNarrativeMetamorphicAttributeOrder', 'TestNarrativeUnknownResourceRootAttributesRoundTrip']
+P2 xml: prefix dropped (#95): KILLED ['TestNarrativeDecoderContract', 'TestNarrativeGeneratedDivs', 'TestNarrativeUnknownResourceXML', 'TestNarrativeXMLToJSON']
+P3 default xmlns not declared (#96): KILLED ['TestNarrativeDecoderContract', 'TestNarrativeGeneratedDivs', 'TestNarrativePrefixedDivInUnknownResourceIsProtected', 'TestNarrativeUnknownResourceRootAttributesRoundTrip']
+P4 content after root ignored (#97): SURVIVED []
+P4b text after root ignored (#97): KILLED ['TestNarrativeJSONToXMLErrors']
+P5 never self-close (#102): KILLED ['TestNarrativeDecoderContract', 'TestNarrativeXMLToJSON']
+P6 apostrophe escaped (#102): KILLED ['TestNarrativeDecoderContract', 'TestNarrativeGeneratedDivs', 'TestNarrativeXMLToJSON']
+P7 literal LF in attribute: KILLED ['TestNarrativeXMLToJSON']
+P9 xmlns not inserted JSON->XML: KILLED ['TestNarrativeAnyEncoder', 'TestNarrativeJSONToXML']
+P10 duplicate attr check off (both paths): KILLED ['TestNarrativeXMLToJSONErrors']
+P11 shadowed prefix not re-resolved: KILLED ['TestNarrativeXMLToJSON']
+P12 collapse ignores narrative: KILLED ['TestNarrativeJSONToXML', 'TestNarrativePrefixedDivInUnknownResourceIsProtected', 'TestNarrativeXHTMLIsNotRewritten']
+P13 XML div namespace not checked: KILLED ['TestNarrativeXMLToJSONErrors']
+N1 xmlns prefix not validated (M1): KILLED ['TestNarrativeXMLToJSONErrors']
+N2 Nl range narrowed (L1): KILLED ['TestNarrativeNameProductions']
+N3 name validation off: KILLED ['TestNarrativeJSONToXMLErrors', 'TestNarrativeXMLToJSONErrors']
+N4 Char check off: KILLED ['TestNarrativeJSONToXMLErrors', 'TestNarrativeXMLToJSONErrors']
+N5 surrogate refs accepted: BUILD-FAIL []
+real 261.61
+user 965.28
+sys 94.18
+counts [1, 1, 1]
+N5 surrogate refs accepted (impossible range): KILLED ['TestNarrativeJSONToXMLErrors'] False
+P4: equivalente (ver plan, paso 7).

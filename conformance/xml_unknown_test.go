@@ -158,14 +158,14 @@ func TestXMLUnknownResourceInEveryVersion(t *testing.T) {
 	})
 }
 
-// TestXMLCaptureIsSemanticNotByteForByte records the one way the XML capture
-// differs from the JSON one, so "preserved" is not read as more than it is.
+// TestXMLCaptureKeepsEmptyElementForm checks that the XML capture keeps how an
+// empty element was spelled.
 //
-// The capture rebuilds the element from the decoder's token stream, and a token
-// stream has no notion of how an empty element was spelled. The two forms are the
-// same element in XML; keeping the spelling would mean holding the original bytes,
-// which the decoder does not offer on every path this runs on.
-func TestXMLCaptureIsSemanticNotByteForByte(t *testing.T) {
+// The capture shares the narrative serializer, which tells <self/> from
+// <empty></empty> by whether the decoder consumed input between the start and the
+// end token. Before it did, both came back as <x></x>, and this test recorded that
+// as the one way the capture differed from the JSON one.
+func TestXMLCaptureKeepsEmptyElementForm(t *testing.T) {
 	const doc = `<?xml version="1.0"?><Nonesuch xmlns="http://hl7.org/fhir">` +
 		`<empty></empty><self/><text>kept</text></Nonesuch>`
 
@@ -178,15 +178,11 @@ func TestXMLCaptureIsSemanticNotByteForByte(t *testing.T) {
 		t.Fatalf("got %T", res)
 	}
 
-	// Every member and its content survives.
-	for _, want := range []string{"<empty>", "<self>", "kept"} {
+	// Every member and its content survives, spelled as it was.
+	for _, want := range []string{"<empty></empty>", "<self/>", "kept"} {
 		if !strings.Contains(u.RawXML, want) {
 			t.Errorf("%s did not survive the capture: %s", want, u.RawXML)
 		}
-	}
-	// But the self-closing spelling does not.
-	if strings.Contains(u.RawXML, "<self/>") {
-		t.Error("the capture now preserves self-closing form — if that was fixed, delete this test")
 	}
 
 	// And what it emits can be read back as the same thing.

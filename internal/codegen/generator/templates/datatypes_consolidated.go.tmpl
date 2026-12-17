@@ -231,9 +231,18 @@ func (d {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "url"}, Value: *d.Url})
 	}
 {{- end}}
+{{- if hasXHTML .}}
+	// The element carries xhtml, which the encoder cannot write as given. The
+	// children go into a buffer through a sub-encoder, the xhtml bytes are added
+	// to it as they are, and the buffer is the parent's inner XML.
+	parent := e
+	kids := newXMLChildren()
+	e = kids.encoder
+{{- else}}
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
+{{- end}}
 {{range .Properties}}
 {{- /* Skip id - already handled as XML attribute above */ -}}
 {{- if eq .JSONName "id"}}{{continue}}{{end}}
@@ -252,7 +261,7 @@ func (d {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	}
 {{- /* Raw XHTML (Narrative.div) */ -}}
 {{- else if and (eq .FHIRType "xhtml") (not .IsArray)}}
-	if err := xmlEncodeRawXHTML(e, "{{.JSONName}}", d.{{.Name}}); err != nil {
+	if err := kids.encodeRawXHTML("{{.JSONName}}", d.{{.Name}}); err != nil {
 		return err
 	}
 {{- /* Primitive scalars */ -}}
@@ -294,7 +303,7 @@ func (d {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 {{- end}}
 {{- end}}
 
-	return e.EncodeToken(start.End())
+{{if hasXHTML .}}	return kids.encodeInto(parent, start){{else}}	return e.EncodeToken(start.End()){{end}}
 }
 
 {{end}}
@@ -315,9 +324,18 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
 	}
 {{- end}}
+{{- if hasXHTML .}}
+	// The element carries xhtml, which the encoder cannot write as given. The
+	// children go into a buffer through a sub-encoder, the xhtml bytes are added
+	// to it as they are, and the buffer is the parent's inner XML.
+	parent := e
+	kids := newXMLChildren()
+	e = kids.encoder
+{{- else}}
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
+{{- end}}
 {{range .Properties}}
 {{- if eq .JSONName "id"}}{{continue}}{{end}}
 {{- if isExtField . }}{{continue}}{{end}}
@@ -328,7 +346,7 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		}
 	}
 {{- else if and (eq .FHIRType "xhtml") (not .IsArray)}}
-	if err := xmlEncodeRawXHTML(e, "{{.JSONName}}", b.{{.Name}}); err != nil {
+	if err := kids.encodeRawXHTML("{{.JSONName}}", b.{{.Name}}); err != nil {
 		return err
 	}
 {{- else if and .IsPrimitive (not .IsArray)}}
@@ -358,7 +376,7 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 {{- end}}
 {{- end}}
 
-	return e.EncodeToken(start.End())
+{{if hasXHTML .}}	return kids.encodeInto(parent, start){{else}}	return e.EncodeToken(start.End()){{end}}
 }
 
 {{end}}

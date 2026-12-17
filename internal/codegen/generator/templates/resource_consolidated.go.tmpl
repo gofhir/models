@@ -278,9 +278,18 @@ func (r {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		start.Name.Local = "{{.FHIRName}}"
 		start.Name.Space = fhirNamespace
 	}
+{{- if hasXHTML .}}
+	// The element carries xhtml, which the encoder cannot write as given. The
+	// children go into a buffer through a sub-encoder, the xhtml bytes are added
+	// to it as they are, and the buffer is the parent's inner XML.
+	parent := e
+	kids := newXMLChildren()
+	e = kids.encoder
+{{- else}}
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
+{{- end}}
 {{range .Properties}}
 {{- /* Skip ResourceType field - it becomes the XML element name */ -}}
 {{- if eq .JSONName "resourceType"}}{{continue}}{{end}}
@@ -302,7 +311,7 @@ func (r {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	}
 {{- /* Raw XHTML (Narrative.div) */ -}}
 {{- else if and (eq .FHIRType "xhtml") (not .IsArray)}}
-	if err := xmlEncodeRawXHTML(e, "{{.JSONName}}", r.{{.Name}}); err != nil {
+	if err := kids.encodeRawXHTML("{{.JSONName}}", r.{{.Name}}); err != nil {
 		return err
 	}
 {{- /* Primitive scalars */ -}}
@@ -344,7 +353,7 @@ func (r {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 {{- end}}
 {{- end}}
 
-	return e.EncodeToken(start.End())
+{{if hasXHTML .}}	return kids.encodeInto(parent, start){{else}}	return e.EncodeToken(start.End()){{end}}
 }
 
 // UnmarshalXML deserializes {{.Name}} from FHIR-conformant XML.
@@ -593,9 +602,18 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
 	}
 {{- end}}
+{{- if hasXHTML .}}
+	// The element carries xhtml, which the encoder cannot write as given. The
+	// children go into a buffer through a sub-encoder, the xhtml bytes are added
+	// to it as they are, and the buffer is the parent's inner XML.
+	parent := e
+	kids := newXMLChildren()
+	e = kids.encoder
+{{- else}}
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
+{{- end}}
 {{range .Properties}}
 {{- /* Skip id - already handled as XML attribute above */ -}}
 {{- if eq .JSONName "id"}}{{continue}}{{end}}
@@ -610,7 +628,7 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	}
 {{- /* Raw XHTML */ -}}
 {{- else if and (eq .FHIRType "xhtml") (not .IsArray)}}
-	if err := xmlEncodeRawXHTML(e, "{{.JSONName}}", b.{{.Name}}); err != nil {
+	if err := kids.encodeRawXHTML("{{.JSONName}}", b.{{.Name}}); err != nil {
 		return err
 	}
 {{- /* Primitive scalars. The companion is passed through exactly as at the root
@@ -647,7 +665,7 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 {{- end}}
 {{- end}}
 
-	return e.EncodeToken(start.End())
+{{if hasXHTML .}}	return kids.encodeInto(parent, start){{else}}	return e.EncodeToken(start.End()){{end}}
 }
 
 // UnmarshalXML deserializes {{.Name}} from FHIR-conformant XML.

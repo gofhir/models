@@ -1,0 +1,31 @@
+# Benchmark final del incremento 001, 16-12-2026. GOTOOLCHAIN=go1.26.0, GOWORK=off, conformance.
+# Comando, por ronda y lado: go test -run '^$' -bench 'BenchmarkNarrativeCorpus(XMLToJSON|JSONToXML)$' -benchmem -count=1 .
+# 5 rondas intercaladas head (HEAD dd26b79 + los dos benchmarks copiados tal cual) / wt (arbol de trabajo del incremento).
+# ATENCION: maquina cargada (ver load abajo); ns/op con ruido, B/op y allocs/op no dependen de la carga.
+# load at start: 17:46  up 1 day, 20:53, 24 users, load averages: 13.72 12.17 11.62
+head BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 182358188 ns/op	138535201 B/op	 2215615 allocs/op
+head BenchmarkNarrativeCorpusJSONToXML-12    	       5	 210183708 ns/op	90371976 B/op	  463239 allocs/op
+wt BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 201790403 ns/op	144635440 B/op	 2216034 allocs/op
+wt BenchmarkNarrativeCorpusJSONToXML-12    	      24	  46948830 ns/op	62244276 B/op	  206016 allocs/op
+head BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 178409674 ns/op	137204070 B/op	 2215598 allocs/op
+head BenchmarkNarrativeCorpusJSONToXML-12    	       5	 208447583 ns/op	90294795 B/op	  463232 allocs/op
+wt BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 184141229 ns/op	145383382 B/op	 2216037 allocs/op
+wt BenchmarkNarrativeCorpusJSONToXML-12    	      24	  51471356 ns/op	62244278 B/op	  206016 allocs/op
+head BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 228615507 ns/op	139371458 B/op	 2215624 allocs/op
+head BenchmarkNarrativeCorpusJSONToXML-12    	       5	 225458817 ns/op	90218523 B/op	  463223 allocs/op
+wt BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 188629854 ns/op	146007196 B/op	 2216051 allocs/op
+wt BenchmarkNarrativeCorpusJSONToXML-12    	      24	  50173790 ns/op	62244276 B/op	  206016 allocs/op
+head BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 188155264 ns/op	139478574 B/op	 2215616 allocs/op
+head BenchmarkNarrativeCorpusJSONToXML-12    	       5	 211133008 ns/op	90330865 B/op	  463227 allocs/op
+wt BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 213317125 ns/op	144310725 B/op	 2216024 allocs/op
+wt BenchmarkNarrativeCorpusJSONToXML-12    	      22	  47659884 ns/op	62244280 B/op	  206016 allocs/op
+head BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 200784389 ns/op	137617305 B/op	 2215618 allocs/op
+head BenchmarkNarrativeCorpusJSONToXML-12    	       5	 251390450 ns/op	90221630 B/op	  463205 allocs/op
+wt BenchmarkNarrativeCorpusXMLToJSON-12    	       6	 216235326 ns/op	145127834 B/op	 2216039 allocs/op
+wt BenchmarkNarrativeCorpusJSONToXML-12    	      24	  48414226 ns/op	62244265 B/op	  206016 allocs/op
+# load at end: 17:47  up 1 day, 20:54, 24 users, load averages: 18.08 14.27 12.48
+# Promedios:
+#   head BenchmarkNarrativeCorpusJSONToXML-12        ns/op=221322713 B/op=90287558 allocs/op=463225
+#   head BenchmarkNarrativeCorpusXMLToJSON-12        ns/op=195664604 B/op=138441322 allocs/op=2215614
+#   wt BenchmarkNarrativeCorpusJSONToXML-12          ns/op=48933617 B/op=62244275 allocs/op=206016
+#   wt BenchmarkNarrativeCorpusXMLToJSON-12          ns/op=200822787 B/op=145092915 allocs/op=2216037
