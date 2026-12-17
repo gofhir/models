@@ -9,9 +9,10 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
-	"regexp"
+	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const fhirNamespace = "http://hl7.org/fhir"
@@ -21,134 +22,451 @@ const fhirNamespace = "http://hl7.org/fhir"
 // conformant reader will accept.
 const xhtmlNamespace = "http://www.w3.org/1999/xhtml"
 
-// emptyElementRe matches empty XML elements: <tag attr="val"></tag>
-// and converts them to self-closing form: <tag attr="val"/>
-// This matches FHIR spec convention for primitive elements.
-var emptyElementRe = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9]*)(\s[^>]*)></[a-zA-Z][a-zA-Z0-9]*>`)
+// xmlNamespaceURI and xmlnsNamespaceURI are fixed by Namespaces in XML §3, not by
+// FHIR: the first is bound to the xml prefix without being declared, the second to
+// xmlns and cannot be bound to anything else.
+const (
+	xmlNamespaceURI   = "http://www.w3.org/XML/1998/namespace"
+	xmlnsNamespaceURI = "http://www.w3.org/2000/xmlns/"
+)
 
 // collapseEmptyElements converts <tag attr="val"></tag> to <tag attr="val"/>,
 // leaving XHTML narrative content alone.
 //
-// The rewrite is a regular expression over the whole document, which used to
-// reach inside Narrative.div as well: an author's <a href="q"></a> came back as
-// <a href="q"/>. In XML those are the same element, but the specification asks for
-// the narrative to be carried through unchanged, and an HTML parser reading a
-// self-closed anchor does not treat it the same way. So the narrative is cut out
-// first and spliced back verbatim.
+// The rewrite used to reach inside Narrative.div as well: an author's
+// <a href="q"></a> came back as <a href="q"/>. In XML those are the same element,
+// but the specification asks for the narrative to be carried through unchanged,
+// and an HTML parser reading a self-closed anchor does not treat it the same way.
+// So the narrative is cut out first and spliced back verbatim.
+//
+// Where the narrative begins and ends is decided by xmlNarrativeSpans, which reads
+// the markup, and not by looking for "<div" and "</div>" in the bytes: a comment
+// or a CDATA section inside the narrative can contain either, and so can an
+// attribute value (title=">"), which a substring search takes for the end of the
+// tag.
 func collapseEmptyElements(xmlBytes []byte) []byte {
+	// A narrative needs a div; without one there is nothing to protect.
+	// The div may carry a prefix (an unknown resource can hold <ns1:div>).
+	if !bytes.Contains(xmlBytes, []byte("<div")) && !bytes.Contains(xmlBytes, []byte(":div")) {
+		return collapseOutsideNarrative(xmlBytes)
+	}
+
+	spans, complete := xmlNarrativeSpans(xmlBytes)
+	var out []byte
+	pos := 0 // start of what has not been copied to out yet
+	for _, sp := range spans {
+		out = append(out, collapseOutsideNarrative(xmlBytes[pos:sp[0]])...)
+		out = append(out, xmlBytes[sp[0]:sp[1]]...)
+		pos = sp[1]
+	}
+	if !complete {
+		// Malformed, which the encoder should have made impossible. Leave the
+		// remainder untouched rather than corrupting it further.
+		return append(out, xmlBytes[pos:]...)
+	}
+	if out == nil {
+		return collapseOutsideNarrative(xmlBytes)
+	}
+	return append(out, collapseOutsideNarrative(xmlBytes[pos:])...)
+}
+
+// Namespaces xmlNarrativeSpans cares about.
+const (
+	xmlLexOther = iota
+	xmlLexFHIR
+	xmlLexXHTML
+)
+
+// xmlLexElem is an open element of xmlNarrativeSpans.
+type xmlLexElem struct {
+	isText  bool // a FHIR text element
+	defNS   int  // its default namespace
+	decls   int  // how many prefix declarations were in scope when it opened
+}
+
+// xmlLexDecl is a prefix declaration in scope.
+type xmlLexDecl struct {
+	prefix []byte
+	ns     int
+}
+
+// xmlNarrativeSpans returns the byte ranges of the narrative divs in a document:
+// each element that is an XHTML div, by expanded name (so a prefixed one counts),
+// child of a FHIR text element. complete is false when the markup stops making
+// sense, or ends with elements open, and then the spans are those found before
+// that point.
+//
+// It reads the markup itself, with no allocation per token: start and end tags with
+// quoted attribute values that may hold ">", "/" and the other quote, self-closing
+// tags, comments, CDATA sections and processing instructions. Only the xmlns
+// declarations that decide whether an element is the FHIR text or the XHTML div are
+// tracked. It does not verify that end tags match their start tags; a document the
+// encoder wrote cannot get that wrong, and one that does gets spans that are only
+// as good as its markup.
+func xmlNarrativeSpans(b []byte) (spans [][2]int, complete bool) {
+	var (
+		elemBuf  [32]xmlLexElem
+		declBuf  [16]xmlLexDecl
+		elems    = elemBuf[:0]
+		decls    = declBuf[:0]
+		inNarr   bool
+		depth    int
+		narrFrom int
+		n        = len(b)
+		i        = 0
+	)
+	for {
+		k := bytes.IndexByte(b[i:], '<')
+		if k < 0 {
+			return spans, len(elems) == 0 && !inNarr
+		}
+		i += k
+		rest := b[i:]
+		switch {
+		case bytes.HasPrefix(rest, []byte("<!--")):
+			e := bytes.Index(rest[4:], []byte("-->"))
+			if e < 0 {
+				return spans, false
+			}
+			i += 4 + e + 3
+		case bytes.HasPrefix(rest, []byte("<![CDATA[")):
+			e := bytes.Index(rest[9:], []byte("]]>"))
+			if e < 0 {
+				return spans, false
+			}
+			i += 9 + e + 3
+		case bytes.HasPrefix(rest, []byte("<?")):
+			e := bytes.Index(rest[2:], []byte("?>"))
+			if e < 0 {
+				return spans, false
+			}
+			i += 2 + e + 2
+		case bytes.HasPrefix(rest, []byte("<!")):
+			e := bytes.IndexByte(rest, '>')
+			if e < 0 {
+				return spans, false
+			}
+			i += e + 1
+		case bytes.HasPrefix(rest, []byte("</")):
+			e := bytes.IndexByte(rest, '>')
+			if e < 0 {
+				return spans, false
+			}
+			i += e + 1
+			if inNarr {
+				if depth--; depth == 0 {
+					spans = append(spans, [2]int{narrFrom, i})
+					inNarr = false
+				}
+				continue
+			}
+			if len(elems) == 0 {
+				return spans, false
+			}
+			decls = decls[:elems[len(elems)-1].decls]
+			elems = elems[:len(elems)-1]
+		default:
+			// A start tag: name, attributes, then ">" or "/>".
+			tagStart := i
+			j := i + 1
+			nameFrom := j
+			for j < n && !xmlLexSpace(b[j]) && b[j] != '/' && b[j] != '>' {
+				j++
+			}
+			name := b[nameFrom:j]
+			mark := len(decls)
+			defNS, hasDefault := xmlLexOther, false
+			selfClosed := false
+		attrs:
+			for {
+				for j < n && xmlLexSpace(b[j]) {
+					j++
+				}
+				if j >= n {
+					return spans, false
+				}
+				switch b[j] {
+				case '>':
+					j++
+					break attrs
+				case '/':
+					if j+1 >= n || b[j+1] != '>' {
+						return spans, false
+					}
+					selfClosed = true
+					j += 2
+					break attrs
+				}
+				from := j
+				for j < n && !xmlLexSpace(b[j]) && b[j] != '=' && b[j] != '>' && b[j] != '/' {
+					j++
+				}
+				attr := b[from:j]
+				for j < n && xmlLexSpace(b[j]) {
+					j++
+				}
+				if j >= n || b[j] != '=' {
+					return spans, false
+				}
+				j++
+				for j < n && xmlLexSpace(b[j]) {
+					j++
+				}
+				if j >= n || (b[j] != '"' && b[j] != '\'') {
+					return spans, false
+				}
+				quote := b[j]
+				j++
+				e := bytes.IndexByte(b[j:], quote)
+				if e < 0 {
+					return spans, false
+				}
+				value := b[j : j+e]
+				j += e + 1
+				if inNarr {
+					continue
+				}
+				switch {
+				case string(attr) == "xmlns":
+					defNS, hasDefault = xmlLexNamespace(value), true
+				case bytes.HasPrefix(attr, []byte("xmlns:")):
+					decls = append(decls, xmlLexDecl{prefix: attr[6:], ns: xmlLexNamespace(value)})
+				}
+			}
+			i = j
+
+			if inNarr {
+				if !selfClosed {
+					depth++
+				}
+				continue
+			}
+
+			// The element's expanded name.
+			prefix, local := b[nameFrom:nameFrom], name
+			if c := bytes.IndexByte(name, ':'); c >= 0 {
+				prefix, local = name[:c], name[c+1:]
+			}
+			var parent xmlLexElem
+			if len(elems) > 0 {
+				parent = elems[len(elems)-1]
+			}
+			if !hasDefault {
+				defNS = parent.defNS
+			}
+			ns := defNS
+			if len(prefix) > 0 {
+				ns = xmlLexOther
+				for d := len(decls) - 1; d >= 0; d-- {
+					if bytes.Equal(decls[d].prefix, prefix) {
+						ns = decls[d].ns
+						break
+					}
+				}
+			}
+
+			if len(elems) > 0 && parent.isText && ns == xmlLexXHTML && string(local) == "div" {
+				decls = decls[:mark]
+				if selfClosed {
+					spans = append(spans, [2]int{tagStart, i})
+				} else {
+					inNarr, depth, narrFrom = true, 1, tagStart
+				}
+				continue
+			}
+			if selfClosed {
+				decls = decls[:mark]
+				continue
+			}
+			elems = append(elems, xmlLexElem{
+				isText: ns == xmlLexFHIR && string(local) == "text",
+				defNS:  defNS,
+				decls:  mark,
+			})
+		}
+	}
+}
+
+func xmlLexSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+// xmlLexNamespace classifies the value of an xmlns attribute. A value with a
+// character reference is decoded first, so that the same URI spelled with one is
+// still recognized.
+func xmlLexNamespace(value []byte) int {
+	if bytes.IndexByte(value, '&') >= 0 {
+		value = xmlUnescapeAttr(value)
+	}
+	switch string(value) {
+	case fhirNamespace:
+		return xmlLexFHIR
+	case xhtmlNamespace:
+		return xmlLexXHTML
+	}
+	return xmlLexOther
+}
+
+// xmlUnescapeAttr decodes the predefined entities and the numeric character
+// references of an attribute value.
+func xmlUnescapeAttr(value []byte) []byte {
+	var out []byte
+	for i := 0; i < len(value); i++ {
+		if value[i] != '&' {
+			out = append(out, value[i])
+			continue
+		}
+		e := bytes.IndexByte(value[i:], ';')
+		if e < 0 {
+			out = append(out, value[i:]...)
+			break
+		}
+		ref := string(value[i+1 : i+e])
+		i += e
+		switch ref {
+		case "amp":
+			out = append(out, '&')
+		case "lt":
+			out = append(out, '<')
+		case "gt":
+			out = append(out, '>')
+		case "quot":
+			out = append(out, '"')
+		case "apos":
+			out = append(out, '\'')
+		default:
+			base := 10
+			digits := ref
+			if strings.HasPrefix(ref, "#x") {
+				base, digits = 16, ref[2:]
+			} else if strings.HasPrefix(ref, "#") {
+				digits = ref[1:]
+			} else {
+				out = append(out, '&')
+				out = append(out, ref...)
+				out = append(out, ';')
+				continue
+			}
+			n, err := strconv.ParseUint(digits, base, 32)
+			if err != nil {
+				out = append(out, '&')
+				out = append(out, ref...)
+				out = append(out, ';')
+				continue
+			}
+			out = utf8.AppendRune(out, rune(n))
+		}
+	}
+	return out
+}
+
+// collapseOutsideNarrative applies the rewrite to a stretch of document with no
+// narrative in it. Comments, CDATA sections and processing instructions are text,
+// not markup, and are copied as they are: a comment in an unknown resource that
+// shows <a b="c"></a> must not come back as <a b="c"/>.
+func collapseOutsideNarrative(xmlBytes []byte) []byte {
 	var out []byte
 	rest := xmlBytes
 	for {
-		start := indexNarrativeDiv(rest)
-		if start < 0 {
-			return append(out, collapseOutsideNarrative(rest)...)
+		// The earliest start of a region that is not markup.
+		at, end := -1, ""
+		for _, m := range [...]struct{ open, close string }{
+			{"<!--", "-->"}, {"<![CDATA[", "]]>"}, {"<?", "?>"},
+		} {
+			if i := bytes.Index(rest, []byte(m.open)); i >= 0 && (at < 0 || i < at) {
+				at, end = i, m.close
+			}
 		}
-		end := endOfDiv(rest, start)
-		if end < 0 {
-			// Unbalanced, which the encoder should have made impossible. Leave
-			// the remainder untouched rather than corrupting it further.
-			return append(out, rest...)
+		if at < 0 {
+			if out == nil {
+				return collapseEmptyRe(rest)
+			}
+			return append(out, collapseEmptyRe(rest)...)
 		}
-		out = append(out, collapseOutsideNarrative(rest[:start])...)
-		out = append(out, rest[start:end]...)
-		rest = rest[end:]
+		out = append(out, collapseEmptyRe(rest[:at])...)
+		stop := len(rest)
+		if i := bytes.Index(rest[at:], []byte(end)); i >= 0 {
+			stop = at + i + len(end)
+		}
+		out = append(out, rest[at:stop]...)
+		rest = rest[stop:]
 	}
 }
 
-// indexNarrativeDiv reports where the next XHTML <div> begins, or -1. It matches
-// only a div that declares the XHTML namespace, which is what the encoder always
-// writes for Narrative.div.
-func indexNarrativeDiv(b []byte) int {
-	from := 0
-	for {
-		i := bytes.Index(b[from:], []byte("<div"))
-		if i < 0 {
-			return -1
+// collapseEmptyRe turns <tag attrs></tag> into <tag attrs/> in a stretch of markup
+// with no comment, CDATA section or processing instruction in it. This matches the
+// FHIR convention for primitive elements.
+//
+// It matches what the regular expression it replaced matched, and nothing else: a
+// name of letters and digits, then whitespace and attributes up to the first ">",
+// and right after it an end tag of letters and digits. A pair whose names differ is
+// left alone. Scanning by hand costs a fraction of the regexp's allocations.
+func collapseEmptyRe(b []byte) []byte {
+	var out []byte
+	copied := 0 // start of what has not been copied to out yet
+	for i := 0; ; {
+		k := bytes.IndexByte(b[i:], '<')
+		if k < 0 {
+			break
 		}
-		i += from
-		after := i + len("<div")
-		if after >= len(b) {
-			return -1
-		}
-		// Reject <divsomething; a real div is followed by space, > or />.
-		if c := b[after]; c != ' ' && c != '\t' && c != '\n' && c != '>' && c != '/' {
-			from = after
+		i += k
+		end, closed := xmlEmptyPair(b, i)
+		if end < 0 {
+			i++
 			continue
 		}
-		tagEnd := bytes.IndexByte(b[i:], '>')
-		if tagEnd < 0 {
-			return -1
+		if closed {
+			out = append(out, b[copied:i]...)
+			// <name attrs> + </name>  ->  <name attrs/>
+			gt := bytes.IndexByte(b[i:], '>') + i
+			out = append(out, b[i:gt]...)
+			out = append(out, "/>"...)
+			copied = end
 		}
-		if bytes.Contains(b[i:i+tagEnd], []byte(xhtmlNamespace)) {
-			return i
-		}
-		from = i + tagEnd
+		i = end
 	}
+	if out == nil {
+		return b
+	}
+	return append(out, b[copied:]...)
 }
 
-// endOfDiv returns the offset just past the </div> that closes the div starting
-// at start, accounting for divs nested inside the narrative, or -1 if unbalanced.
-func endOfDiv(b []byte, start int) int {
-	open := []byte("<div")
-	closeTag := []byte("</div>")
-	depth := 0
-	i := start
-	for i < len(b) {
-		switch {
-		case bytes.HasPrefix(b[i:], open):
-			after := i + len(open)
-			if after < len(b) {
-				if c := b[after]; c == ' ' || c == '\t' || c == '\n' || c == '>' || c == '/' {
-					// A self-closing <div .../> opens and closes at once.
-					if endTag := bytes.IndexByte(b[i:], '>'); endTag > 0 && b[i+endTag-1] == '/' {
-						if depth == 0 {
-							return i + endTag + 1
-						}
-						i += endTag + 1
-						continue
-					}
-					depth++
-				}
-			}
-			i = after
-		case bytes.HasPrefix(b[i:], closeTag):
-			depth--
-			i += len(closeTag)
-			if depth == 0 {
-				return i
-			}
-		default:
-			i++
-		}
+// xmlEmptyPair looks for <name attrs></name2> at b[i:]. It returns where the match
+// ends, or -1 when there is none, and whether name and name2 are the same.
+func xmlEmptyPair(b []byte, i int) (end int, same bool) {
+	j := i + 1
+	if j >= len(b) || !xmlLexLetter(b[j]) {
+		return -1, false
 	}
-	return -1
+	nameFrom := j
+	for j < len(b) && (xmlLexLetter(b[j]) || (b[j] >= '0' && b[j] <= '9')) {
+		j++
+	}
+	name := b[nameFrom:j]
+	if j >= len(b) || !(xmlLexSpace(b[j]) || b[j] == '\f') {
+		return -1, false
+	}
+	gt := bytes.IndexByte(b[j:], '>')
+	if gt < 0 {
+		return -1, false
+	}
+	j += gt + 1
+	if !bytes.HasPrefix(b[j:], []byte("</")) {
+		return -1, false
+	}
+	j += 2
+	closeFrom := j
+	if j >= len(b) || !xmlLexLetter(b[j]) {
+		return -1, false
+	}
+	for j < len(b) && (xmlLexLetter(b[j]) || (b[j] >= '0' && b[j] <= '9')) {
+		j++
+	}
+	if j >= len(b) || b[j] != '>' {
+		return -1, false
+	}
+	return j + 1, bytes.Equal(name, b[closeFrom:j])
 }
 
-func collapseOutsideNarrative(xmlBytes []byte) []byte {
-	return emptyElementRe.ReplaceAllFunc(xmlBytes, func(match []byte) []byte {
-		sub := emptyElementRe.FindSubmatch(match)
-		if len(sub) < 3 {
-			return match
-		}
-		openTag := sub[1]
-		attrs := sub[2]
-		// Extract closing tag name from </tagname>
-		closeIdx := bytes.LastIndex(match, []byte("</"))
-		if closeIdx < 0 {
-			return match
-		}
-		closeTag := match[closeIdx+2 : len(match)-1]
-		if !bytes.Equal(openTag, closeTag) {
-			return match
-		}
-		var buf bytes.Buffer
-		buf.WriteByte('<')
-		buf.Write(openTag)
-		buf.Write(attrs)
-		buf.WriteString("/>")
-		return buf.Bytes()
-	})
-}
+func xmlLexLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
 // MarshalResourceXML serializes a FHIR resource to XML bytes with XML declaration.
 //
@@ -156,34 +474,23 @@ func collapseOutsideNarrative(xmlBytes []byte) []byte {
 // with the FHIR namespace (xmlns="http://hl7.org/fhir").
 // Empty elements are rendered as self-closing tags per FHIR convention.
 func MarshalResourceXML(resource Resource) ([]byte, error) {
-	var buf bytes.Buffer
-	buf.WriteString(xml.Header)
-
-	enc := xml.NewEncoder(&buf)
-	type xmlMarshaler interface {
-		MarshalXML(*xml.Encoder, xml.StartElement) error
-	}
-	m, ok := resource.(xmlMarshaler)
-	if !ok {
-		return nil, fmt.Errorf("resource %s does not implement MarshalXML", resource.GetResourceType())
-	}
-	if err := m.MarshalXML(enc, xml.StartElement{}); err != nil {
-		return nil, err
-	}
-	if err := enc.Flush(); err != nil {
-		return nil, err
-	}
-	return collapseEmptyElements(buf.Bytes()), nil
+	return marshalResourceXML(resource, "", "", false)
 }
 
 // MarshalResourceXMLIndent is like MarshalResourceXML but applies indentation.
 // Empty elements are rendered as self-closing tags per FHIR convention.
 func MarshalResourceXMLIndent(resource Resource, prefix, indent string) ([]byte, error) {
+	return marshalResourceXML(resource, prefix, indent, true)
+}
+
+func marshalResourceXML(resource Resource, prefix, indent string, indented bool) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteString(xml.Header)
 
 	enc := xml.NewEncoder(&buf)
-	enc.Indent(prefix, indent)
+	if indented {
+		enc.Indent(prefix, indent)
+	}
 	type xmlMarshaler interface {
 		MarshalXML(*xml.Encoder, xml.StartElement) error
 	}
@@ -191,6 +498,7 @@ func MarshalResourceXMLIndent(resource Resource, prefix, indent string) ([]byte,
 	if !ok {
 		return nil, fmt.Errorf("resource %s does not implement MarshalXML", resource.GetResourceType())
 	}
+
 	if err := m.MarshalXML(enc, xml.StartElement{}); err != nil {
 		return nil, err
 	}
@@ -606,64 +914,319 @@ func xmlEncodeInlineResource(e *xml.Encoder, resource Resource) error {
 	return m.MarshalXML(e, inner)
 }
 
-// xmlEncodeRawXHTML writes an XHTML-valued element such as Narrative.div, whose
-// content the FHIR specification requires to be carried through unchanged.
+// xhtmlFragment is where the root element of a validated Narrative.div sits in
+// its string.
+type xhtmlFragment struct {
+	// start and end delimit the root element: the string without the whitespace
+	// around it.
+	start, end int
+	// hasDefault reports whether the root declares a default namespace.
+	hasDefault bool
+}
+
+// xmlIsSpace reports whether b is whitespace in the sense of XML 1.0 production S.
+func xmlIsSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+// xmlValidateXHTMLFragment checks that s can be embedded in an XML document as the
+// element name, and reports where its parts are.
+//
+// The string reaches this function from JSON, where it is a document of its own, so
+// being well-formed is not enough: it has to be something that can sit inside the
+// resource without changing what the resource means. That makes the rules:
+//
+//   - exactly one root, a div with no prefix, whose default namespace is either
+//     absent (the XHTML one is supplied) or XHTML itself. A prefixed root, an empty
+//     xmlns or another namespace would change the namespace its unprefixed
+//     descendants inherit, so they are errors rather than something to patch;
+//   - nothing but whitespace around the root: no XML declaration, DOCTYPE, BOM,
+//     comment or text;
+//   - only numeric character references and the five predefined entities, since
+//     the document the string lands in has no DTD to define others;
+//   - every prefix declared, no xmlns:p="", no attribute repeated by expanded name
+//     (so xml:lang and lang are fine together, and a:t with b:t is not when both
+//     prefixes name the same namespace), no xml processing instruction and no "--"
+//     in a comment. encoding/xml checks none of these, and a reader that does
+//     rejects the document.
+//
+// RawToken is used because it leaves the prefixes alone; Token would replace an
+// undeclared one with a bare string that cannot be told from a namespace URI.
+func xmlValidateXHTMLFragment(name, s string) (xhtmlFragment, error) {
+	var frag xhtmlFragment
+	d := xml.NewDecoder(strings.NewReader(s))
+
+	type open struct {
+		name  xml.Name
+		scope int
+	}
+	var (
+		stack    []open
+		scope    xmlScope
+		rootDone bool
+		expanded []xml.Name
+	)
+
+	for {
+		before := int(d.InputOffset())
+		tok, err := d.RawToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return frag, fmt.Errorf("%s is not well-formed XML: %w", name, err)
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if rootDone {
+				return frag, fmt.Errorf("%s has content after its root element", name)
+			}
+			if len(stack) == 0 {
+				if t.Name.Space != "" || t.Name.Local != name {
+					return frag, fmt.Errorf("%s must be an unprefixed <%s> element, got <%s>",
+						name, name, xmlQualified(t.Name))
+				}
+				frag.start = before
+			}
+			if xmlHasSurrogateRef(s[before:int(d.InputOffset())]) {
+				return frag, fmt.Errorf("%s has a character reference to a surrogate", name)
+			}
+			if !xmlValidLocalName(t.Name.Local) {
+				return frag, fmt.Errorf("%s has an element with an invalid local name: %q", name, t.Name.Local)
+			}
+
+			mark := scope.mark()
+			for _, a := range t.Attr {
+				switch {
+				case a.Name.Space == "xmlns":
+					switch {
+					case a.Name.Local == "xmlns":
+						return frag, fmt.Errorf("%s declares the xmlns prefix", name)
+					case a.Name.Local == "xml":
+						if a.Value != xmlNamespaceURI {
+							return frag, fmt.Errorf("%s binds the xml prefix to %q", name, a.Value)
+						}
+						continue
+					case !xmlValidLocalName(a.Name.Local):
+						return frag, fmt.Errorf("%s declares the prefix %q, which is not a valid name", name, a.Name.Local)
+					case a.Value == "":
+						return frag, fmt.Errorf("%s has xmlns:%s with an empty namespace", name, a.Name.Local)
+					case a.Value == xmlNamespaceURI || a.Value == xmlnsNamespaceURI || a.Value == "xmlns":
+						// "xmlns" as a URI is refused too: encoding/xml reports the
+						// prefix xmlns in Name.Space, so the two cannot be told apart.
+						return frag, fmt.Errorf("%s binds xmlns:%s to a reserved namespace", name, a.Name.Local)
+					}
+					scope.bind(a.Name.Local, a.Value)
+				case a.Name.Space == "" && a.Name.Local == "xmlns":
+					if a.Value == xmlNamespaceURI || a.Value == xmlnsNamespaceURI {
+						return frag, fmt.Errorf("%s binds the default namespace to a reserved namespace", name)
+					}
+					if len(stack) == 0 {
+						if a.Value != xhtmlNamespace {
+							return frag, fmt.Errorf("%s must be in the %s namespace, got xmlns=%q",
+								name, xhtmlNamespace, a.Value)
+						}
+						frag.hasDefault = true
+					}
+				}
+			}
+
+			if t.Name.Space != "" && t.Name.Space != "xml" {
+				if _, ok := scope.uriOf(t.Name.Space); !ok {
+					return frag, fmt.Errorf("%s uses the undeclared prefix %q", name, t.Name.Space)
+				}
+			}
+			expanded = expanded[:0]
+			var seen map[xml.Name]struct{}
+			for _, a := range t.Attr {
+				if !xmlValidLocalName(a.Name.Local) {
+					return frag, fmt.Errorf("%s has an attribute with an invalid local name: %q", name, a.Name.Local)
+				}
+				var key xml.Name
+				switch {
+				case a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns"):
+					key = xml.Name{Space: "\x00xmlns", Local: xmlQualified(a.Name)}
+				case a.Name.Space == "":
+					key = a.Name
+				case a.Name.Space == "xml":
+					key = xml.Name{Space: xmlNamespaceURI, Local: a.Name.Local}
+				default:
+					uri, ok := scope.uriOf(a.Name.Space)
+					if !ok {
+						return frag, fmt.Errorf("%s uses the undeclared prefix %q", name, a.Name.Space)
+					}
+					key = xml.Name{Space: uri, Local: a.Name.Local}
+				}
+				if len(t.Attr) <= xmlDuplicateScanLimit {
+					for _, other := range expanded {
+						if other == key {
+							return frag, fmt.Errorf("%s repeats the attribute %s", name, xmlQualified(a.Name))
+						}
+					}
+					expanded = append(expanded, key)
+				} else {
+					if seen == nil {
+						seen = make(map[xml.Name]struct{}, len(t.Attr))
+					}
+					if _, dup := seen[key]; dup {
+						return frag, fmt.Errorf("%s repeats the attribute %s", name, xmlQualified(a.Name))
+					}
+					seen[key] = struct{}{}
+				}
+			}
+
+			stack = append(stack, open{name: t.Name, scope: mark})
+
+		case xml.EndElement:
+			if len(stack) == 0 {
+				return frag, fmt.Errorf("%s has an end tag without a start tag", name)
+			}
+			top := stack[len(stack)-1]
+			if top.name != t.Name {
+				return frag, fmt.Errorf("%s has </%s> where </%s> was expected",
+					name, xmlQualified(t.Name), xmlQualified(top.name))
+			}
+			scope.unbindTo(top.scope)
+			stack = stack[:len(stack)-1]
+			if len(stack) == 0 {
+				frag.end = int(d.InputOffset())
+				rootDone = true
+			}
+
+		case xml.CharData:
+			if len(stack) == 0 {
+				for _, b := range t {
+					if !xmlIsSpace(b) {
+						return frag, fmt.Errorf("%s has text outside its root element", name)
+					}
+				}
+			}
+			if src := s[before:int(d.InputOffset())]; !strings.HasPrefix(src, "<![CDATA[") && xmlHasSurrogateRef(src) {
+				return frag, fmt.Errorf("%s has a character reference to a surrogate", name)
+			}
+			// A literal "]]>" outside a CDATA (XML 1.0 §2.4) is not checked here: the
+			// encoding/xml decoder already rejects it ("unescaped ]]> not in CDATA section"),
+			// with both Token and RawToken. JE16 covers it that way.
+
+		case xml.Comment:
+			if len(stack) == 0 {
+				return frag, fmt.Errorf("%s has a comment outside its root element", name)
+			}
+			if err := xmlCheckChars(t); err != nil {
+				return frag, fmt.Errorf("%s has a comment with %w", name, err)
+			}
+			if bytes.Contains(t, []byte("--")) || bytes.HasSuffix(t, []byte("-")) {
+				return frag, fmt.Errorf("%s has a comment containing \"--\" or ending with \"-\"", name)
+			}
+
+		case xml.ProcInst:
+			if strings.EqualFold(t.Target, "xml") {
+				return frag, fmt.Errorf("%s has an <?%s?> processing instruction, which cannot be embedded", name, t.Target)
+			}
+			if err := xmlCheckChars(t.Inst); err != nil {
+				return frag, fmt.Errorf("%s has a processing instruction with %w", name, err)
+			}
+			if len(stack) == 0 {
+				return frag, fmt.Errorf("%s has a processing instruction outside its root element", name)
+			}
+
+		case xml.Directive:
+			return frag, fmt.Errorf("%s has a markup declaration (<!%.20s…), which cannot be embedded", name, t)
+		}
+	}
+	if !rootDone {
+		return frag, fmt.Errorf("%s has no root element or leaves it open", name)
+	}
+	return frag, nil
+}
+
+// xmlQualified spells a raw (unresolved) name as written, with its prefix.
+func xmlQualified(n xml.Name) string {
+	if n.Space == "" {
+		return n.Local
+	}
+	return n.Space + ":" + n.Local
+}
+
+// xmlChildren collects the children of an element that carries xhtml.
+//
+// encoding/xml cannot be made to write the root tag of a div as it was given: it
+// escapes what it writes (a ">" in an attribute becomes &gt;, a literal LF becomes
+// &#xA; and so changes value), it spells whitespace and quotes its own way, and it
+// takes a start and an end tag as a matched pair. What it does write verbatim is
+// the ",innerxml" content of a struct. So the generated MarshalXML of such an
+// element (Narrative, found by the xhtml type code in the StructureDefinition)
+// encodes all its children into a buffer through a sub-encoder, adds the xhtml
+// bytes to that buffer as they are, and writes the parent once, with the buffer as
+// its inner XML. That works through any encoder, MarshalResourceXML or xml.Marshal.
+//
+// The cost is that the content of such a parent is not indented by
+// MarshalResourceXMLIndent: the buffer goes out as it is.
+type xmlChildren struct {
+	buf     bytes.Buffer
+	encoder *xml.Encoder
+}
+
+func newXMLChildren() *xmlChildren {
+	c := &xmlChildren{}
+	c.encoder = xml.NewEncoder(&c.buf)
+	return c
+}
+
+// encodeRawXHTML validates an XHTML-valued element such as Narrative.div, whose
+// content the FHIR specification requires to be carried through unchanged, and
+// appends it to the children exactly as given.
 //
 // The previous implementation encoded an anonymous struct, which made
 // encoding/xml name the element after the Go type: the narrative went out as
 // <rawInner><div .../></rawInner>. Nothing else accepts that, and our own decoder
 // switches on the element name, so on re-read the case never matched and the
-// narrative was dropped without an error. That single defect accounted for the
-// large majority of XML conformance failures.
+// narrative was dropped without an error.
 //
-// The element is rebuilt here and the inner markup is carried through verbatim
-// via ,innerxml, so the caller's XHTML is not reserialized. Unmarshal is used
-// only to split the wrapper from its content, which also means malformed XHTML is
-// now an error instead of well-formed-looking output built around broken markup.
-func xmlEncodeRawXHTML(e *xml.Encoder, name string, rawXHTML *string) error {
-	if rawXHTML == nil || *rawXHTML == "" {
+// The string is validated as a whole (see xmlValidateXHTMLFragment) and then
+// written as it is, not parsed and rebuilt: rebuilding it would change what a
+// literal LF or TAB in an attribute means and would be the place where an
+// attribute gets renamed or repeated. The one thing added is the XHTML default
+// namespace, right after "<div", when the root declares none; that keeps accepting
+// the div without an xmlns that earlier versions wrote.
+func (c *xmlChildren) encodeRawXHTML(name string, rawXHTML *string) error {
+	if rawXHTML == nil {
 		return nil
 	}
+	// An empty string is not the absence of the element, which is nil, and writing
+	// nothing for it would drop the narrative without a word: it is not XHTML.
+	frag, err := xmlValidateXHTMLFragment(name, *rawXHTML)
+	if err != nil {
+		return err
+	}
+	// What the sub-encoder has written so far has to be in the buffer first.
+	if err := c.encoder.Flush(); err != nil {
+		return err
+	}
+	raw := (*rawXHTML)[frag.start:frag.end]
+	if frag.hasDefault {
+		c.buf.WriteString(raw)
+		return nil
+	}
+	c.buf.WriteString(raw[:1+len(name)])
+	c.buf.WriteString(` xmlns="` + xhtmlNamespace + `"`)
+	c.buf.WriteString(raw[1+len(name):])
+	return nil
+}
 
-	var element struct {
-		XMLName xml.Name
-		Attr    []xml.Attr `xml:",any,attr"`
-		Inner   string     `xml:",innerxml"`
+// encodeInto writes the parent element, with the children as its inner XML. The
+// attributes travel on the struct and not on the start element, or each would be
+// written twice.
+func (c *xmlChildren) encodeInto(e *xml.Encoder, start xml.StartElement) error {
+	if err := c.encoder.Flush(); err != nil {
+		return err
 	}
-	if err := xml.Unmarshal([]byte(*rawXHTML), &element); err != nil {
-		return fmt.Errorf("%s is not well-formed XML: %w", name, err)
-	}
-	if element.XMLName.Local != name {
-		return fmt.Errorf("%s must be a <%s> element, got <%s>", name, name, element.XMLName.Local)
-	}
-
-	hasDefaultNS := false
-	for i, attr := range element.Attr {
-		switch {
-		case attr.Name.Space == "xmlns":
-			// A prefix declaration arrives split as Space="xmlns",
-			// Local=prefix. Re-emitting it needs the two rejoined into Local,
-			// or the prefix goes undeclared and the verbatim inner markup that
-			// uses it produces namespace-invalid XML.
-			element.Attr[i].Name = xml.Name{Local: "xmlns:" + attr.Name.Local}
-		case attr.Name.Local == "xmlns":
-			hasDefaultNS = true
-			element.Attr[i].Name = xml.Name{Local: "xmlns"}
-		default:
-			// Clearing Space stops encoding/xml from emitting a second xmlns
-			// alongside the one already carried as an attribute.
-			element.Attr[i].Name.Space = ""
-		}
-	}
-	if !hasDefaultNS {
-		element.Attr = append(element.Attr, xml.Attr{
-			Name:  xml.Name{Local: "xmlns"},
-			Value: xhtmlNamespace,
-		})
-	}
-	element.XMLName = xml.Name{Local: name}
-
-	return e.Encode(element)
+	attrs := start.Attr
+	start.Attr = nil
+	return e.EncodeElement(struct {
+		Attr  []xml.Attr `xml:",any,attr"`
+		Inner []byte     `xml:",innerxml"`
+	}{Attr: attrs, Inner: c.buf.Bytes()}, start)
 }
 
 // ============================================================================
@@ -1020,10 +1583,9 @@ func xmlDecodeInlineResource(d *xml.Decoder, start xml.StartElement) (Resource, 
 // not this version has a field for it.
 //
 // It is not byte-for-byte, unlike the JSON side. The capture rebuilds the element
-// from the decoder's token stream, and a token stream has no notion of how an
-// empty element was spelled: <self/> comes back as <self></self>. The two are the
-// same element in XML, and preserving the spelling would mean holding on to the
-// original bytes, which the decoder does not hand out on every path this runs on.
+// from the decoder's token stream (see xmlCaptureElement): it keeps the spelling of
+// empty elements where the decoder lets it tell, and it rewrites prefixes, quoting
+// and the escaping of text, so the tree is the same and the bytes need not be.
 func (u UnknownResource) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	if u.RawXML == "" {
 		if len(u.Raw) > 0 {
@@ -1033,45 +1595,73 @@ func (u UnknownResource) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		return fmt.Errorf("UnknownResource has no content to write")
 	}
 
-	var element struct {
-		XMLName xml.Name
-		Attr    []xml.Attr `xml:",any,attr"`
-		Inner   string     `xml:",innerxml"`
-	}
-	if err := xml.Unmarshal([]byte(u.RawXML), &element); err != nil {
+	attrs, inner, err := xmlSplitRoot(u.RawXML)
+	if err != nil {
 		return fmt.Errorf("captured %s is not well-formed XML: %w", u.Type, err)
-	}
-
-	// A prefix declaration arrives split as Space="xmlns", Local=prefix, and has
-	// to be rejoined or the verbatim inner markup that uses it goes undeclared.
-	for i, attr := range element.Attr {
-		if attr.Name.Space == "xmlns" {
-			element.Attr[i].Name = xml.Name{Local: "xmlns:" + attr.Name.Local}
-		} else if attr.Name.Local == "xmlns" {
-			element.Attr[i].Name = xml.Name{Local: "xmlns"}
-		}
 	}
 
 	// The attributes travel on the struct's ",any,attr" field. Passing them on the
 	// StartElement as well emits each one twice — a document with xmlns declared
 	// two times, which is not well-formed.
-	return e.EncodeElement(element, xml.StartElement{Name: xml.Name{Local: u.Type}})
+	return e.EncodeElement(struct {
+		Attr  []xml.Attr `xml:",any,attr"`
+		Inner string     `xml:",innerxml"`
+	}{Attr: attrs, Inner: inner}, xml.StartElement{Name: xml.Name{Local: u.Type}})
+}
+
+// xmlSplitRoot splits a captured element into the attributes of its root, each
+// under its qualified name as written, and the markup inside it.
+//
+// The names are kept as written, with the prefix in Local, because that is how
+// they reach the encoder without it touching them. Resolved to a namespace URI, an
+// attribute such as z:a would be given a prefix of the encoder's own invention
+// (xmlns:_), and writing the result out and reading it back would declare that
+// prefix again on every round trip until the document stopped being well-formed.
+func xmlSplitRoot(raw string) ([]xml.Attr, string, error) {
+	d := xml.NewDecoder(strings.NewReader(raw))
+	var (
+		attrs      []xml.Attr
+		stack      []xml.Name
+		innerStart int
+	)
+	for {
+		before := int(d.InputOffset())
+		tok, err := d.RawToken()
+		if err != nil {
+			return nil, "", err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if len(stack) == 0 {
+				attrs = make([]xml.Attr, len(t.Attr))
+				for i, a := range t.Attr {
+					attrs[i] = xml.Attr{Name: xml.Name{Local: xmlQualified(a.Name)}, Value: a.Value}
+				}
+				innerStart = int(d.InputOffset())
+			}
+			stack = append(stack, t.Name)
+		case xml.EndElement:
+			if len(stack) == 0 || stack[len(stack)-1] != t.Name {
+				return nil, "", fmt.Errorf("unexpected end tag </%s>", xmlQualified(t.Name))
+			}
+			stack = stack[:len(stack)-1]
+			if len(stack) == 0 {
+				return attrs, raw[innerStart:before], nil
+			}
+		}
+	}
 }
 
 // xmlDecodeUnknownResource captures a resource whose type this version does not
 // define, so the element survives the round trip instead of failing the document.
 //
-// The element is rebuilt token by token — the same approach xmlDecodeRawXHTML uses
-// for narrative, which is why the helper is shared despite its name. Rebuilding
-// preserves every member and its content but not the spelling of an empty element:
-// <self/> is captured as <self></self>, which is the same element. What that cannot carry is a
-// namespace prefix declared on an ancestor: the captured text keeps the prefix but
-// not the declaration, so re-emitting it outside the original document would
-// produce something unresolvable. Inside a FHIR document that does not arise,
-// because everything sits in the one namespace declared on the root, and the
-// element is written back into that same document.
+// The capture is the same namespace-aware serializer the narrative uses, which is
+// why the helper is shared. The root declares the namespace it was read in (FHIR)
+// as the default one, so the captured text is self-contained: a prefix declared on
+// an ancestor outside the element is re-declared where it is used instead of being
+// left dangling. Unlike the narrative it does not require a namespace for the root.
 func xmlDecodeUnknownResource(d *xml.Decoder, start xml.StartElement) (Resource, error) {
-	raw, err := xmlDecodeRawXHTML(d, start)
+	raw, err := xmlCaptureElement(d, start)
 	if err != nil {
 		return nil, fmt.Errorf("capturing unknown resource %q: %w", start.Name.Local, err)
 	}
@@ -1082,88 +1672,583 @@ func xmlDecodeUnknownResource(d *xml.Decoder, start xml.StartElement) (Resource,
 	return u, nil
 }
 
-// xmlDecodeRawXHTML reads a raw XHTML element (e.g., <div xmlns="...">...</div>)
-// and returns the full element as a string.
+// xmlDecodeRawXHTML reads Narrative.div, whose start element the caller has just
+// consumed, and returns the whole element as a string.
+//
+// That string is what the JSON form carries, so it has to stand on its own: the
+// root declares the XHTML namespace as the default one even when the XML document
+// spelled it with a prefix (<h:div xmlns:h="…"> comes back as
+// <div xmlns="…" xmlns:h="…">). json.html §2.6.2.4 asks for a div in the XHTML
+// namespace, and that is the one check specific to the narrative: a div that
+// inherited the FHIR namespace because the author forgot the xmlns is rejected
+// here instead of being passed along as something no reader accepts.
+//
+// An <?xml …?> processing instruction inside the div is also rejected; see
+// xmlCaptureElement for the rest of the rules.
 func xmlDecodeRawXHTML(d *xml.Decoder, start xml.StartElement) (*string, error) {
-	var buf bytes.Buffer
-	buf.WriteString("<")
-	buf.WriteString(start.Name.Local)
-	for _, attr := range start.Attr {
-		buf.WriteString(" ")
-		if attr.Name.Space != "" {
-			buf.WriteString(attr.Name.Space)
-			buf.WriteString(":")
-		}
-		buf.WriteString(attr.Name.Local)
-		buf.WriteString(`="`)
-		buf.WriteString(xmlEscapeAttr(attr.Value))
-		buf.WriteString(`"`)
+	if start.Name.Space != xhtmlNamespace {
+		return nil, fmt.Errorf("narrative <%s> must be in the %s namespace, got %q",
+			start.Name.Local, xhtmlNamespace, start.Name.Space)
 	}
-	buf.WriteString(">")
+	return xmlCaptureElement(d, start)
+}
 
-	depth := 1
-	for depth > 0 {
+// xmlBinding is one namespace prefix declared in the output being written.
+type xmlBinding struct{ prefix, uri string }
+
+// xmlScope is a stack of prefix bindings with constant-time lookups. A document
+// can declare thousands of prefixes (a few hundred bytes each) and use every one of
+// them, so finding the prefix bound to a URI, or the first free generated prefix,
+// by walking the stack made the whole capture cubic. The maps are only built when
+// the first prefix is bound, so the common narrative, which declares none, pays
+// nothing.
+type xmlScope struct {
+	undo    []xmlScopeUndo
+	current map[string]string   // prefix -> URI now bound to it
+	byURI   map[string][]string // URI -> prefixes bound to it, most recent last
+	nextGen int                 // lower bound for the first free generated prefix
+}
+
+// xmlScopeUndo is what binding a prefix replaced, so closing the scope restores it.
+type xmlScopeUndo struct {
+	prefix, uri, previous string
+	hadPrevious           bool
+}
+
+// mark returns a position to hand to unbindTo.
+func (s *xmlScope) mark() int { return len(s.undo) }
+
+// bind binds prefix to uri in the current scope.
+func (s *xmlScope) bind(prefix, uri string) {
+	if s.current == nil {
+		s.current = make(map[string]string)
+		s.byURI = make(map[string][]string)
+	}
+	prev, had := s.current[prefix]
+	s.undo = append(s.undo, xmlScopeUndo{prefix: prefix, uri: uri, previous: prev, hadPrevious: had})
+	s.current[prefix] = uri
+	s.byURI[uri] = append(s.byURI[uri], prefix)
+}
+
+// unbindTo undoes every binding made since mark.
+func (s *xmlScope) unbindTo(mark int) {
+	for len(s.undo) > mark {
+		u := s.undo[len(s.undo)-1]
+		s.undo = s.undo[:len(s.undo)-1]
+		list := s.byURI[u.uri]
+		s.byURI[u.uri] = list[:len(list)-1]
+		if u.hadPrevious {
+			s.current[u.prefix] = u.previous
+		} else {
+			// nextGen is not lowered here, even when the prefix was a generated
+			// name: lowering it made every sibling rescan ns1…nsN when an
+			// author's own ns1 went out of scope. freePrefix still checks what is
+			// bound, so it only ever skips names, never reuses a bound one.
+			delete(s.current, u.prefix)
+		}
+	}
+}
+
+// uriOf returns the namespace bound to prefix.
+func (s *xmlScope) uriOf(prefix string) (string, bool) {
+	uri, ok := s.current[prefix]
+	return uri, ok
+}
+
+// prefixFor returns the most recently bound prefix for uri if it still means uri.
+// Only the newest binding is looked at: walking past shadowed ones made a lookup
+// linear in the number of hidden bindings. When it is shadowed the caller declares
+// a fresh prefix, which is always correct and only costs a declaration in the rare
+// case of an author rebinding prefixes.
+func (s *xmlScope) prefixFor(uri string) (string, bool) {
+	list := s.byURI[uri]
+	if n := len(list); n > 0 && s.current[list[n-1]] == uri {
+		return list[n-1], true
+	}
+	return "", false
+}
+
+// freePrefix returns the first of ns1, ns2… not bound in any scope that is open.
+func (s *xmlScope) freePrefix() string {
+	if s.nextGen < 1 {
+		s.nextGen = 1
+	}
+	for {
+		p := "ns" + strconv.Itoa(s.nextGen)
+		if _, used := s.current[p]; !used {
+			return p
+		}
+		s.nextGen++
+	}
+}
+
+// xmlOpenElement is an element written but not yet closed: where its name sits in
+// the output, how many prefix bindings and which default namespace to restore when
+// it closes.
+type xmlOpenElement struct {
+	nameStart, nameEnd int
+	scope              int
+	defaultNS          string
+}
+
+// xmlCapture is the state of one xmlCaptureElement call.
+type xmlCapture struct {
+	d      *xml.Decoder
+	out    []byte
+	rootNS string
+	// curDefault is the default namespace in scope in the output, and bindings
+	// the prefixes in scope, innermost last. They are the output's own stack, not
+	// the decoder's: the decoder resolves names against the input's declarations,
+	// and the output declares what it needs where it needs it.
+	curDefault string
+	scope      xmlScope
+	open       []xmlOpenElement
+	// pending is true while the last start tag is written without its closing
+	// ">", waiting to learn whether the element was self-closed. pendingOffset is
+	// the decoder offset right after that start tag.
+	pending       bool
+	pendingOffset int64
+	reliable      bool
+	// generated and attrPrefix are scratch space reused across elements.
+	generated  []xmlBinding
+	attrPrefix []string
+}
+
+// xmlCaptureElement serializes the element whose start tag the decoder has just
+// returned, together with everything up to its end tag, and returns it as a
+// standalone string.
+//
+// The text is built from the decoder's tokens, which carry resolved namespace URIs
+// instead of prefixes, so the prefixes are rebuilt on the way out:
+//
+//   - The root's own namespace becomes the default namespace of the output, and its
+//     elements are written without a prefix. An element in another namespace gets
+//     a prefix, never the default; a no-namespace element resets it with xmlns="".
+//   - An attribute with a namespace is always prefixed (an unprefixed attribute has
+//     none: Namespaces in XML §6.3). The xml prefix is written as xml: and not
+//     declared.
+//   - A prefix the author declared inside the element is kept. For a namespace
+//     with no usable prefix in scope, ns1, ns2… is generated and declared on the
+//     element that needs it. The generated name is the first one not bound at that
+//     point, counting from the last one generated: the counter never goes down,
+//     whoever bound a prefix and in whatever scope, so a free number can be
+//     skipped (<a xmlns="urn:A"><b xmlns="urn:B"/></a><c xmlns="urn:C"/> gives c
+//     the prefix ns2, not ns1). It stays deterministic and never reuses a bound one. Every element and attribute
+//     is resolved against the prefixes in scope at that point, so a descendant
+//     that redeclares one gets a fresh prefix instead of silently changing meaning.
+//   - In a start tag the order is: the default namespace, the author's
+//     declarations, the generated ones, then the attributes in source order.
+//
+// The form of the original is kept where it carries information. Text escapes &, <,
+// > and CR (a literal CR would be read back as LF); attribute values also escape
+// the quote, TAB, LF and CR. Comments and processing instructions are written as
+// they are. An element the source wrote as <x/> is written as <x/>: encoding/xml
+// reports a self-closed element as a start followed by an end with no input
+// consumed in between, which is how it is told apart from <x></x>. That needs the
+// decoder to be strict and to read bytes; with a TokenReader that does not, or with
+// Strict off, the offsets say nothing and every empty element is written as
+// <x></x>, which is the same element.
+//
+// Strict off is otherwise treated like any other decoder: the namespace rules and
+// the checks below still apply. What is not supported is trusting the decoder to
+// have balanced the tags itself.
+//
+// Errors are returned rather than repaired for the cases that would produce
+// ill-formed XML: a repeated attribute, a comment containing "--", an xml
+// processing instruction, xmlns:p="", or a local name that is not an NCName.
+// A prefix used without being declared anywhere in the document cannot be told
+// from a namespace URI by encoding/xml, so it is written as the URI it looks like,
+// with a generated prefix; telling the document is wrong is the reader's job
+// (issue #93).
+//
+// The encoding/xml handling of a literal TAB or LF inside an attribute value is
+// not what XML 1.0 §3.3.3 says (they must be read as a space), and nothing here can
+// tell them from a character reference: it is golang/go#20614. They come out as
+// &#x9; and &#xA;.
+func xmlCaptureElement(d *xml.Decoder, start xml.StartElement) (*string, error) {
+	c := xmlCapture{
+		d:      d,
+		out:    make([]byte, 0, 256),
+		rootNS: start.Name.Space,
+	}
+	if err := c.startElement(start, 0); err != nil {
+		return nil, err
+	}
+	for len(c.open) > 0 {
+		before := d.InputOffset()
 		tok, err := d.Token()
 		if err != nil {
 			return nil, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			depth++
-			buf.WriteString("<")
-			buf.WriteString(t.Name.Local)
-			for _, a := range t.Attr {
-				buf.WriteString(" ")
-				if a.Name.Space != "" {
-					buf.WriteString(a.Name.Space)
-					buf.WriteString(":")
-				}
-				buf.WriteString(a.Name.Local)
-				buf.WriteString(`="`)
-				buf.WriteString(xmlEscapeAttr(a.Value))
-				buf.WriteString(`"`)
+			c.closeStartTag()
+			if err := c.startElement(t, before); err != nil {
+				return nil, err
 			}
-			buf.WriteString(">")
 		case xml.EndElement:
-			depth--
-			if depth > 0 {
-				buf.WriteString("</")
-				buf.WriteString(t.Name.Local)
-				buf.WriteString(">")
-			}
+			c.endElement()
 		case xml.CharData:
-			xml.EscapeText(&buf, t)
+			c.closeStartTag()
+			c.out = xmlAppendText(c.out, t)
 		case xml.Comment:
-			buf.WriteString("<!--")
-			buf.Write(t)
-			buf.WriteString("-->")
+			if bytes.Contains(t, []byte("--")) || bytes.HasSuffix(t, []byte("-")) {
+				return nil, fmt.Errorf("comment contains \"--\" or ends with \"-\"")
+			}
+			if err := xmlCheckChars(t); err != nil {
+				return nil, fmt.Errorf("comment: %w", err)
+			}
+			c.closeStartTag()
+			c.out = append(c.out, "<!--"...)
+			c.out = append(c.out, t...)
+			c.out = append(c.out, "-->"...)
+		case xml.ProcInst:
+			if strings.EqualFold(t.Target, "xml") {
+				return nil, fmt.Errorf("processing instruction <?%s?> is not allowed inside an element", t.Target)
+			}
+			if err := xmlCheckChars(t.Inst); err != nil {
+				return nil, fmt.Errorf("processing instruction: %w", err)
+			}
+			c.closeStartTag()
+			c.out = append(c.out, "<?"...)
+			c.out = append(c.out, t.Target...)
+			if len(t.Inst) > 0 {
+				c.out = append(c.out, ' ')
+				c.out = append(c.out, t.Inst...)
+			}
+			c.out = append(c.out, "?>"...)
 		}
 	}
-
-	buf.WriteString("</")
-	buf.WriteString(start.Name.Local)
-	buf.WriteString(">")
-
-	result := buf.String()
+	result := string(c.out)
 	return &result, nil
 }
 
-// xmlEscapeAttr escapes special characters in XML attribute values.
-func xmlEscapeAttr(s string) string {
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	s = strings.ReplaceAll(s, `"`, "&quot;")
-	// Carriage return, newline and tab have to travel as character references.
-	// XML requires a parser to normalize a literal one inside an attribute value
-	// to a plain space, so writing them literally silently rewrites the text:
-	// several published profiles carry &#xD; in a narrative attribute and lost it
-	// on every round-trip. encoding/xml does this for the attributes it writes
-	// itself; this function is the hand-rolled path used to rebuild XHTML.
-	s = strings.ReplaceAll(s, "\r", "&#xD;")
-	s = strings.ReplaceAll(s, "\n", "&#xA;")
-	s = strings.ReplaceAll(s, "\t", "&#x9;")
-	return s
+// closeStartTag writes the ">" that ends the last start tag, once it is known the
+// element has content.
+func (c *xmlCapture) closeStartTag() {
+	if c.pending {
+		c.out = append(c.out, '>')
+		c.pending = false
+	}
+}
+
+// endElement closes the innermost element: as "/>" when it was self-closed in the
+// source, as an end tag otherwise.
+func (c *xmlCapture) endElement() {
+	top := c.open[len(c.open)-1]
+	if c.pending && c.reliable && c.d.InputOffset() == c.pendingOffset {
+		c.out = append(c.out, "/>"...)
+	} else {
+		c.closeStartTag()
+		c.out = append(c.out, "</"...)
+		c.out = append(c.out, c.out[top.nameStart:top.nameEnd]...)
+		c.out = append(c.out, '>')
+	}
+	c.pending = false
+	c.scope.unbindTo(top.scope)
+	c.curDefault = top.defaultNS
+	c.open = c.open[:len(c.open)-1]
+}
+
+// prefixOrDeclare returns the prefix to write for a namespaced name, generating
+// and recording a declaration when none is in scope.
+func (c *xmlCapture) prefixOrDeclare(uri string) string {
+	if uri == xmlNamespaceURI {
+		return "xml"
+	}
+	if p, ok := c.scope.prefixFor(uri); ok {
+		return p
+	}
+	p := c.scope.freePrefix()
+	c.scope.bind(p, uri)
+	c.generated = append(c.generated, xmlBinding{prefix: p, uri: uri})
+	return p
+}
+
+// startElement writes the start tag of t, without its closing ">". before is the
+// decoder offset ahead of the token, used to tell whether the decoder read bytes
+// for it; it is 0 for the root, whose token the caller consumed.
+func (c *xmlCapture) startElement(t xml.StartElement, before int64) error {
+	if !xmlValidLocalName(t.Name.Local) {
+		return fmt.Errorf("element name %q is not a valid local name", t.Name.Local)
+	}
+	if xmlHasDuplicateAttr(t.Attr) {
+		return fmt.Errorf("element <%s> repeats an attribute", t.Name.Local)
+	}
+
+	top := xmlOpenElement{scope: c.scope.mark(), defaultNS: c.curDefault}
+	c.generated = c.generated[:0]
+	c.attrPrefix = c.attrPrefix[:0]
+
+	// The author's own prefix declarations come first, so that nothing generated
+	// below can collide with them.
+	for _, a := range t.Attr {
+		if a.Name.Space != "xmlns" || a.Name.Local == "xml" {
+			continue
+		}
+		switch {
+		case a.Name.Local == "xmlns":
+			return fmt.Errorf("the xmlns prefix cannot be declared")
+		case !xmlValidLocalName(a.Name.Local):
+			return fmt.Errorf("xmlns:%s declares a prefix that is not a valid name", a.Name.Local)
+		case a.Value == "":
+			return fmt.Errorf("xmlns:%s cannot be bound to an empty namespace", a.Name.Local)
+		case a.Value == xmlNamespaceURI || a.Value == xmlnsNamespaceURI || a.Value == "xmlns":
+			// "xmlns" as a URI is refused too: encoding/xml reports the prefix xmlns
+			// in Name.Space, so a namespace of that spelling cannot be told from it.
+			return fmt.Errorf("xmlns:%s is bound to a reserved namespace", a.Name.Local)
+		}
+		c.scope.bind(a.Name.Local, a.Value)
+	}
+
+	// The element's own name.
+	var elemPrefix, newDefault string
+	declareDefault := false
+	switch u := t.Name.Space; {
+	case u == xmlNamespaceURI:
+		elemPrefix = "xml"
+	case u == c.rootNS || u == "":
+		if c.curDefault != u {
+			declareDefault, newDefault = true, u
+		}
+	default:
+		elemPrefix = c.prefixOrDeclare(u)
+	}
+
+	// Attribute prefixes are settled before anything is written because a
+	// generated declaration has to precede the attributes.
+	for _, a := range t.Attr {
+		prefix := ""
+		switch {
+		case a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns"):
+		case !xmlValidLocalName(a.Name.Local):
+			return fmt.Errorf("attribute name %q is not a valid local name", a.Name.Local)
+		case a.Name.Space != "":
+			prefix = c.prefixOrDeclare(a.Name.Space)
+		}
+		c.attrPrefix = append(c.attrPrefix, prefix)
+	}
+
+	c.out = append(c.out, '<')
+	top.nameStart = len(c.out)
+	if elemPrefix != "" {
+		c.out = append(c.out, elemPrefix...)
+		c.out = append(c.out, ':')
+	}
+	c.out = append(c.out, t.Name.Local...)
+	top.nameEnd = len(c.out)
+	if declareDefault {
+		c.out = append(c.out, ` xmlns="`...)
+		c.out = xmlAppendAttr(c.out, newDefault)
+		c.out = append(c.out, '"')
+		c.curDefault = newDefault
+	}
+	for _, a := range t.Attr {
+		if a.Name.Space != "xmlns" || a.Name.Local == "xml" {
+			continue
+		}
+		c.out = append(c.out, " xmlns:"...)
+		c.out = append(c.out, a.Name.Local...)
+		c.out = append(c.out, `="`...)
+		c.out = xmlAppendAttr(c.out, a.Value)
+		c.out = append(c.out, '"')
+	}
+	for _, g := range c.generated {
+		c.out = append(c.out, " xmlns:"...)
+		c.out = append(c.out, g.prefix...)
+		c.out = append(c.out, `="`...)
+		c.out = xmlAppendAttr(c.out, g.uri)
+		c.out = append(c.out, '"')
+	}
+	for i, a := range t.Attr {
+		if a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns") {
+			continue
+		}
+		c.out = append(c.out, ' ')
+		if p := c.attrPrefix[i]; p != "" {
+			c.out = append(c.out, p...)
+			c.out = append(c.out, ':')
+		}
+		c.out = append(c.out, a.Name.Local...)
+		c.out = append(c.out, `="`...)
+		c.out = xmlAppendAttr(c.out, a.Value)
+		c.out = append(c.out, '"')
+	}
+
+	c.open = append(c.open, top)
+	c.pending = true
+	c.pendingOffset = c.d.InputOffset()
+	c.reliable = c.d.Strict && c.pendingOffset > before
+	return nil
+}
+
+// xmlValidLocalName reports whether name is a legal NCName: a name without a
+// colon (XML 1.0 §2.3 NameStartChar and NameChar, Namespaces in XML §3). It is used
+// for local names and for the prefixes of namespace declarations.
+//
+// encoding/xml checks the whole qualified name only by its first character, so in
+// h:0 or xmlns:0x the part after the colon passes unchecked.
+func xmlValidLocalName(name string) bool {
+	if name == "" || !utf8.ValidString(name) {
+		return false
+	}
+	for i, r := range name {
+		if r == ':' {
+			return false
+		}
+		if i == 0 && !xmlNameStartChar(r) || i > 0 && !xmlNameStartChar(r) && !xmlNameExtraChar(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// xmlNameStartChar is the NameStartChar production without the colon.
+func xmlNameStartChar(r rune) bool {
+	return r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') ||
+		(r >= 0xC0 && r <= 0xD6) || (r >= 0xD8 && r <= 0xF6) || (r >= 0xF8 && r <= 0x2FF) ||
+		(r >= 0x370 && r <= 0x37D) || (r >= 0x37F && r <= 0x1FFF) ||
+		(r >= 0x200C && r <= 0x200D) || (r >= 0x2070 && r <= 0x218F) ||
+		(r >= 0x2C00 && r <= 0x2FEF) || (r >= 0x3001 && r <= 0xD7FF) ||
+		(r >= 0xF900 && r <= 0xFDCF) || (r >= 0xFDF0 && r <= 0xFFFD) ||
+		(r >= 0x10000 && r <= 0xEFFFF)
+}
+
+// xmlNameExtraChar is what NameChar adds to NameStartChar, again without the colon.
+func xmlNameExtraChar(r rune) bool {
+	return r == '-' || r == '.' || (r >= '0' && r <= '9') || r == 0xB7 ||
+		(r >= 0x300 && r <= 0x36F) || (r >= 0x203F && r <= 0x2040)
+}
+
+// xmlCheckChars rejects what XML 1.0 §2.2 does not allow in a document: bytes that
+// are not UTF-8 and characters outside the Char production. encoding/xml checks
+// text and attribute values but not comments or processing instructions.
+func xmlCheckChars(b []byte) error {
+	for len(b) > 0 {
+		r, size := utf8.DecodeRune(b)
+		if r == utf8.RuneError && size == 1 {
+			return fmt.Errorf("invalid UTF-8")
+		}
+		if !(r == 0x9 || r == 0xA || r == 0xD || (r >= 0x20 && r <= 0xD7FF) ||
+			(r >= 0xE000 && r <= 0xFFFD) || (r >= 0x10000 && r <= 0x10FFFF)) {
+			return fmt.Errorf("character %U is not allowed in XML", r)
+		}
+		b = b[size:]
+	}
+	return nil
+}
+
+// xmlHasSurrogateRef reports whether src, the source text of a start tag or of
+// character data, has a character reference to a surrogate (U+D800 to U+DFFF).
+// encoding/xml turns such a reference into U+FFFD without an error
+// (golang/go#69503), so only the source can show it.
+func xmlHasSurrogateRef(src string) bool {
+	for {
+		i := strings.Index(src, "&#")
+		if i < 0 {
+			return false
+		}
+		src = src[i+2:]
+		base := 10
+		if len(src) > 0 && src[0] == 'x' {
+			base, src = 16, src[1:]
+		}
+		j := strings.IndexByte(src, ';')
+		if j < 0 {
+			return false
+		}
+		if n, err := strconv.ParseUint(src[:j], base, 32); err == nil && n >= 0xD800 && n <= 0xDFFF {
+			return true
+		}
+		src = src[j:]
+	}
+}
+
+// xmlHasDuplicateAttr reports whether two attributes share an expanded name, which
+// XML 1.0 §3.1 and Namespaces in XML §6.3 forbid and encoding/xml does not check.
+func xmlHasDuplicateAttr(attrs []xml.Attr) bool {
+	if len(attrs) <= xmlDuplicateScanLimit {
+		for i := 1; i < len(attrs); i++ {
+			for j := 0; j < i; j++ {
+				if attrs[i].Name == attrs[j].Name {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	seen := make(map[xml.Name]struct{}, len(attrs))
+	for _, a := range attrs {
+		if _, dup := seen[a.Name]; dup {
+			return true
+		}
+		seen[a.Name] = struct{}{}
+	}
+	return false
+}
+
+// xmlDuplicateScanLimit is how many attributes are compared pairwise before a map
+// is used. Beyond it the pairwise scan is quadratic, and an element can carry tens
+// of thousands of attributes.
+const xmlDuplicateScanLimit = 16
+
+// xmlAppendText appends character data, escaping & < > and CR. A literal CR would
+// be normalized to LF by whoever reads the text back (XML 1.0 §2.11), so it
+// travels as a character reference; everything else, quotes and line feeds
+// included, goes as it is.
+func xmlAppendText(dst, text []byte) []byte {
+	last := 0
+	for i, ch := range text {
+		var esc string
+		switch ch {
+		case '&':
+			esc = "&amp;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '\r':
+			esc = "&#xD;"
+		default:
+			continue
+		}
+		dst = append(dst, text[last:i]...)
+		dst = append(dst, esc...)
+		last = i + 1
+	}
+	return append(dst, text[last:]...)
+}
+
+// xmlAppendAttr appends an attribute value, escaping & < and the quote. TAB, LF
+// and CR travel as character references because a parser has to normalize a
+// literal one inside an attribute value to a plain space (XML 1.0 §3.3.3): several
+// published profiles carry &#xD; in a narrative attribute and lost it on every
+// round trip when they were written literally.
+func xmlAppendAttr(dst []byte, value string) []byte {
+	last := 0
+	for i := 0; i < len(value); i++ {
+		var esc string
+		switch value[i] {
+		case '&':
+			esc = "&amp;"
+		case '<':
+			esc = "&lt;"
+		case '"':
+			esc = "&quot;"
+		case '\t':
+			esc = "&#x9;"
+		case '\n':
+			esc = "&#xA;"
+		case '\r':
+			esc = "&#xD;"
+		default:
+			continue
+		}
+		dst = append(dst, value[last:i]...)
+		dst = append(dst, esc...)
+		last = i + 1
+	}
+	return append(dst, value[last:]...)
 }
 
 // xmlResourceNestingDepth reports how deeply resources nest inside one another in

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<h:div xmlns:h=\"http://www.w3.org/1999/xhtml\"xmlns=\"\"><h:0/></h:div>")

@@ -24,6 +24,9 @@ type codec struct {
 	unmarshalXML func([]byte) (any, error)
 	marshalXML   func(any) ([]byte, error)
 
+	// marshalXMLIndent is MarshalResourceXMLIndent with an empty prefix and two spaces.
+	marshalXMLIndent func(any) ([]byte, error)
+
 	// maxResourceDepth reads and writes the package's depth guard, so the guard
 	// can be exercised and restored without the runner importing each package.
 	getMaxDepth func() int
@@ -50,6 +53,13 @@ func codecs() []codec {
 				}
 				return r4.MarshalResourceXML(res)
 			},
+			marshalXMLIndent: func(v any) ([]byte, error) {
+				res, ok := v.(r4.Resource)
+				if !ok {
+					return nil, errNotResource
+				}
+				return r4.MarshalResourceXMLIndent(res, "", "  ")
+			},
 			getMaxDepth: func() int { return r4.MaxResourceDepth },
 			setMaxDepth: func(n int) { r4.MaxResourceDepth = n },
 			errMaxDepth: r4.ErrMaxResourceDepth,
@@ -70,6 +80,13 @@ func codecs() []codec {
 				}
 				return r4b.MarshalResourceXML(res)
 			},
+			marshalXMLIndent: func(v any) ([]byte, error) {
+				res, ok := v.(r4b.Resource)
+				if !ok {
+					return nil, errNotResource
+				}
+				return r4b.MarshalResourceXMLIndent(res, "", "  ")
+			},
 			getMaxDepth: func() int { return r4b.MaxResourceDepth },
 			setMaxDepth: func(n int) { r4b.MaxResourceDepth = n },
 			errMaxDepth: r4b.ErrMaxResourceDepth,
@@ -89,6 +106,13 @@ func codecs() []codec {
 					return nil, errNotResource
 				}
 				return r5.MarshalResourceXML(res)
+			},
+			marshalXMLIndent: func(v any) ([]byte, error) {
+				res, ok := v.(r5.Resource)
+				if !ok {
+					return nil, errNotResource
+				}
+				return r5.MarshalResourceXMLIndent(res, "", "  ")
 			},
 			getMaxDepth: func() int { return r5.MaxResourceDepth },
 			setMaxDepth: func(n int) { r5.MaxResourceDepth = n },
