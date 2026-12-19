@@ -1,0 +1,267 @@
+# Comparacion con el validador de HL7 (plan 002, paso 7), 19-12-2026.
+# Validador: validator_cli.jar 7.0.10, https://github.com/hapifhir/org.hl7.fhir.core/releases/download/7.0.10/validator_cli.jar
+# SHA-256 fijado en scripts/compare-hl7-xml.sh: ffbde7e60e6a949a0bc6f73461732f06f47fad96e2df13bd95094c83e5143e37 (coincide con el digest que publica GitHub para el asset).
+# Java 24, FHIR 4.0.1 (R4), -tx n/a (sin servidor de terminologia), en modo servidor local (el CLI por lotes se detiene en el primer documento que no puede cargar).
+# Corrida: scripts/compare-hl7-xml.sh, 12 s de validacion para 461 documentos (paquetes ya en cache; la primera carga baja los paquetes).
+# Documentos: 177 casos a mano (conformance/xml_rigor_export_test.go, XML_RIGOR_EXPORT) y 284 metamorficos (1 de cada 60 del corpus R4, una mutacion de cada clase).
+# Clase de HL7: error = algun issue error/fatal; exception = HTTP 500 (no puede cargar el documento); ok = ningun error. Los 'twin' positivos pueden dar error en HL7 por contenido ajeno a la regla
+#   (Basic.code 1..1, pat-1, ejemplos con URL de example.org, terminologia), que se descarta: solo cuentan los mensajes de la regla.
+
+## Resumen por grupo (nuestra clase -> clase de HL7)
+  12  hand/E1                            ours=error     hl7=error
+   1  hand/E1                            ours=error     hl7=exception
+   3  hand/E1                            ours=findings  hl7=error
+   2  hand/E1                            ours=ok        hl7=error
+   2  hand/E1                            ours=ok        hl7=exception
+   8  hand/E1                            ours=ok        hl7=ok
+   5  hand/E2                            ours=error     hl7=error
+   1  hand/E2                            ours=error     hl7=exception
+   4  hand/E2                            ours=error     hl7=ok
+   3  hand/E2                            ours=findings  hl7=error
+   1  hand/E2                            ours=ok        hl7=exception
+   5  hand/E2                            ours=ok        hl7=ok
+   4  hand/E3                            ours=error     hl7=error
+   1  hand/E3                            ours=findings  hl7=error
+   1  hand/E3                            ours=ok        hl7=error
+   1  hand/E3                            ours=ok        hl7=exception
+   1  hand/E3                            ours=ok        hl7=ok
+   8  hand/E4                            ours=error     hl7=error
+   4  hand/E4                            ours=findings  hl7=error
+   1  hand/E4                            ours=ok        hl7=error
+   1  hand/E4                            ours=ok        hl7=exception
+   7  hand/E4                            ours=ok        hl7=ok
+   7  hand/E5                            ours=error     hl7=error
+   1  hand/E5                            ours=error     hl7=exception
+   1  hand/E5                            ours=findings  hl7=error
+   1  hand/E5                            ours=ok        hl7=error
+   1  hand/E5                            ours=ok        hl7=exception
+   5  hand/E5                            ours=ok        hl7=ok
+  10  hand/E6                            ours=error     hl7=error
+   4  hand/E6                            ours=error     hl7=exception
+   6  hand/E6                            ours=findings  hl7=error
+  11  hand/E6                            ours=ok        hl7=error
+   2  hand/E7                            ours=error     hl7=error
+   4  hand/E7                            ours=ok        hl7=ok
+  31  hand/findings                      ours=findings  hl7=error
+   2  hand/findings                      ours=findings  hl7=exception
+   2  hand/findings                      ours=ok        hl7=ok
+  11  hand/knownloss                     ours=ok        hl7=error
+   2  hand/knownloss                     ours=ok        hl7=ok
+  19  meta/change-namespace              ours=error     hl7=error
+  19  meta/doctype                       ours=error     hl7=error
+  19  meta/doctype-in-unknown            ours=error     hl7=error
+   2  meta/empty-wrapper                 ours=error     hl7=exception
+   4  meta/inside-xhtml                  ours=ok        hl7=error
+  15  meta/inside-xhtml                  ours=ok        hl7=ok
+  19  meta/namespace-on-known-attribute  ours=findings  hl7=error
+  19  meta/processing-instruction        ours=findings  hl7=error
+   9  meta/repeat-singleton              ours=findings  hl7=error
+  10  meta/repeat-singleton              ours=findings  hl7=exception
+   9  meta/second-choice-variant         ours=findings  hl7=error
+   3  meta/second-choice-variant         ours=findings  hl7=exception
+   1  meta/second-resource-in-wrapper    ours=error     hl7=error
+   1  meta/second-resource-in-wrapper    ours=error     hl7=ok
+  19  meta/second-root                   ours=error     hl7=error
+  19  meta/swap-adjacent                 ours=findings  hl7=error
+  19  meta/text-in-element               ours=error     hl7=error
+  19  meta/text-outside-root             ours=error     hl7=error
+  19  meta/unknown-attribute             ours=findings  hl7=error
+  19  meta/unknown-element               ours=findings  hl7=error
+   1  meta/unwrapped-alone               ours=findings  hl7=error
+   1  meta/unwrapped-with-wrapped        ours=error     hl7=error
+  19  meta/xsi-attribute                 ours=error     hl7=error
+
+## Hallazgos de la comparacion
+1. Orden de los elementos: el plan suponia que HL7 no lo revisa. Medido: HL7 7.0.10 SI lo informa como error ("Element 'x' is out of order (found after y)", 18 de 19 swap-adjacent (en el otro el mensaje de HL7 queda truncado a 400 caracteres tras errores ajenos), y 25 de los hand/findings con OutOfOrderElement). No hay diferencia; la suposicion del plan era falsa.
+2. Elementos y atributos desconocidos: HL7 da error ("Undefined element"/atributo), nosotros un hallazgo (la especificacion permite ignorarlos). Diferencia esperada, 41+1 y 46+3+1 casos.
+3. Duplicados: HL7 da error de cardinalidad (17+3+1+1) o excepcion "Attempt to read a single element when there is more than one present" (15, incluye envoltorios y contained). Nosotros: hallazgo XMLDuplicateElement. Esperado (la especificacion lo prohibe, el plan lo informa).
+4. Instrucciones de procesamiento: HL7 error ("Node type 7 is not allowed" / "No processing instructions allowed"); nosotros hallazgo. Esperado.
+5. Sin envoltorio: HL7 error de elemento desconocido (4/4); nosotros XMLUnwrappedResource. Esperado.
+6. Namespace (E1), DOCTYPE (E3), texto fuera de la raiz (E4), texto en complejos (E5), segunda raiz, xsi:attribute: HL7 error y nosotros error en todos los negativos (19/19 en cada clase metamorfica). Sin diferencia.
+
+## Diferencias inesperadas o que merecen nota (con evidencia en las filas de abajo)
+A. E2 declaracion del namespace xsi (4 casos: hand-E2-e2-declared-on-root/child, unused-prefix-on-root/child, __negative): nosotros error, HL7 ok. HL7 es mas laxo; la especificacion (xml.html 2.6.1) prohibe xsi. Esperado, no es defecto nuestro.
+B. meta-second-resource-in-wrapper (medicationrequest0330): nosotros error (E6, un envoltorio guarda exactamente un recurso), HL7 ok (ignora el segundo recurso). HL7 mas laxo. Esperado.
+C. Perdidas conocidas de encoding/xml (11 casos hand-knownloss-*: atributo duplicado, declaracion tardia/malformada, CDATA fuera de la raiz, xmlns:xml a otro URI, <?xml?> dentro de un elemento): nosotros ok, HL7 error. Coincide con la decision del usuario del plan v3 (golang/go#68460, #68296, #68499): queda como perdida conocida con test; la evidencia confirma que HL7 las detecta.
+D. Recursos desconocidos (hand-*unknown-resource*, 'Foo'): HL7 excepcion (500, "Contained resource does not appear to be a FHIR resource"); nosotros los conservamos como UnknownResource por diseno (igual que el camino JSON). Esperado.
+E. hand-E4-e4-no-break-space-before-the-root__twin: el documento empieza con un espacio comun antes de <Patient> (sin declaracion XML); HL7 da "The XML encoding is invalid (must be UTF-8, not 'null')". XML 1.0 permite el espacio (Misc) y la especificacion no lo prohibe; nosotros ok. Peculiaridad de HL7 (Xerces/su lector), no defecto nuestro. Se reporta, sin accion en este repo.
+F. Ningun caso en que HL7 acepte lo que nosotros aceptamos y la especificacion lo prohiba, fuera de las perdidas conocidas (C). Ningun negativo nuestro (error) que HL7 acepte, fuera de A y B.
+
+## Filas de los casos a mano (file, grupo, nuestra clase, nuestro detalle, clase HL7, mensajes de error de HL7)
+hand-E1-e1-child-in-another-namespace__negative.xml	hand/E1	error	element <active> at /Patient/active is in the namespace "urn:zz:other", not the FHIR namespace http://hl7.org/	error	Wrong namespace - expected 'http://hl7.org/fhir'
+hand-E1-e1-child-in-another-namespace__twin.xml	hand/E1	ok		ok	
+hand-E1-e1-child-of-primitive-in-another-namespace__negative.xml	hand/E1	error	element <zz> at /Patient/active/zz is in the namespace "urn:zz:other", not the FHIR namespace http://hl7.org/f	error	Undefined element 'zz' at /f:Patient/f:active
+hand-E1-e1-child-of-primitive-in-another-namespace__twin.xml	hand/E1	findings	UnknownElement@/Patient/active[0]/zz[0]	error	Undefined element 'zz' at /f:Patient/f:active
+hand-E1-e1-child-without-namespace__negative.xml	hand/E1	error	element <active> at /Patient/active is in the namespace "", not the FHIR namespace http://hl7.org/fhir	error	Wrong namespace - expected 'http://hl7.org/fhir'
+hand-E1-e1-child-without-namespace__twin.xml	hand/E1	ok		ok	
+hand-E1-e1-contained-in-another-namespace__negative.xml	hand/E1	error	element <Basic> at /Patient/contained/Basic is in the namespace "urn:zz:other", not the FHIR namespace http://	error	Resource requires an id, but none is present || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || The conta
+hand-E1-e1-contained-in-another-namespace__twin.xml	hand/E1	ok		error	Resource requires an id, but none is present || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || The conta
+hand-E1-e1-descendant-of-unknown-in-another-namespace__negative.xml	hand/E1	error	element <yy> at /Patient/zz/yy is in the namespace "urn:zz:other", not the FHIR namespace http://hl7.org/fhir	error	Undefined element 'zz' at /f:Patient
+hand-E1-e1-descendant-of-unknown-in-another-namespace__twin.xml	hand/E1	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E1-e1-div-in-fhir-namespace-in-text__negative.xml	hand/E1	error	narrative <div> must be in the http://www.w3.org/1999/xhtml namespace, got "http://hl7.org/fhir"	error	Wrong namespace on the XHTML ('http://hl7.org/fhir', should be 'http://www.w3.org/1999/xhtml')
+hand-E1-e1-div-in-xhtml-accepted.xml	hand/E1	ok		ok	
+hand-E1-e1-explicit-prefix-accepted.xml	hand/E1	ok		ok	
+hand-E1-e1-prefix-declared-but-children-unprefixed__negative.xml	hand/E1	error	element <active> at /Patient/active is in the namespace "", not the FHIR namespace http://hl7.org/fhir	error	Wrong namespace - expected 'http://hl7.org/fhir'
+hand-E1-e1-prefix-declared-but-children-unprefixed__twin.xml	hand/E1	ok		ok	
+hand-E1-e1-root-in-another-namespace__negative.xml	hand/E1	error	element <Patient> at /Patient is in the namespace "urn:zz:other", not the FHIR namespace http://hl7.org/fhir	error	This content cannot be parsed (unknown or unrecognized XML Root element namespace/name 'urn:zz:other::Patient')
+hand-E1-e1-root-in-another-namespace__twin.xml	hand/E1	ok		ok	
+hand-E1-e1-root-without-namespace__negative.xml	hand/E1	error	element <Patient> at /Patient is in the namespace "", not the FHIR namespace http://hl7.org/fhir	error	This content cannot be parsed (unknown or unrecognized XML Root element namespace/name 'noNamespace::Patient')
+hand-E1-e1-root-without-namespace__twin.xml	hand/E1	ok		ok	
+hand-E1-e1-undeclared-element-prefix__negative.xml	hand/E1	error	element <active> at /Patient/active is in the namespace "q", not the FHIR namespace http://hl7.org/fhir	error	The prefix "q" for element "q:active" is not bound.
+hand-E1-e1-undeclared-element-prefix__twin.xml	hand/E1	ok		ok	
+hand-E1-e1-unknown-in-another-namespace__negative.xml	hand/E1	error	element <zz> at /Patient/zz is in the namespace "urn:zz:other", not the FHIR namespace http://hl7.org/fhir	error	Undefined element 'zz' at /f:Patient
+hand-E1-e1-unknown-in-another-namespace__twin.xml	hand/E1	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E1-e1-unknown-resource-content-in-another-namespace__negative.xml	hand/E1	error	capturing unknown resource "Foo": element <a> of an unknown resource is in the namespace "urn:zz:other", not t	exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E1-e1-unknown-resource-content-in-another-namespace__twin.xml	hand/E1	ok		exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E1-e1-unknown-resource-xhtml-div.xml	hand/E1	ok		exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E1-e1-wrapped-resource-in-another-namespace__negative.xml	hand/E1	error	element <Basic> at /Bundle/entry/resource/Basic is in the namespace "urn:zz:other", not the FHIR namespace htt	error	Constraint failed: bdl-5: 'must be a resource unless there's a request or response' || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/Struct
+hand-E1-e1-wrapped-resource-in-another-namespace__twin.xml	hand/E1	ok		error	Constraint failed: bdl-5: 'must be a resource unless there's a request or response' || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/Struct
+hand-E2-e2-attribute-in-the-namespace__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	error	Undefined attribute '@x:type' on active for type boolean
+hand-E2-e2-declared-on-child__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	ok	
+hand-E2-e2-declared-on-child__twin.xml	hand/E2	ok		ok	
+hand-E2-e2-declared-on-root__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	ok	
+hand-E2-e2-declared-on-root__twin.xml	hand/E2	ok		ok	
+hand-E2-e2-declared-on-unknown__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	error	Undefined element 'zz' at /f:Patient
+hand-E2-e2-declared-on-unknown__twin.xml	hand/E2	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E2-e2-default-namespace-xsi-on-a-skipped-descendant__negative.xml	hand/E2	error	element <yy> at /Patient/zz/yy is in the namespace "http://www.w3.org/2001/XMLSchema-instance", not the FHIR n	error	Undefined element 'zz' at /f:Patient
+hand-E2-e2-default-namespace-xsi-on-a-skipped-descendant__twin.xml	hand/E2	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E2-e2-text-xsi-type-in-a-value.xml	hand/E2	ok		ok	
+hand-E2-e2-unused-prefix-in-a-skipped-descendant__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	error	Undefined element 'zz' at /f:Patient
+hand-E2-e2-unused-prefix-in-a-skipped-descendant__twin.xml	hand/E2	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E2-e2-unused-prefix-in-an-unknown-resource__negative.xml	hand/E2	error	capturing unknown resource "Foo": the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace	exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E2-e2-unused-prefix-in-an-unknown-resource__twin.xml	hand/E2	ok		exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E2-e2-unused-prefix-on-child__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	ok	
+hand-E2-e2-unused-prefix-on-child__twin.xml	hand/E2	ok		ok	
+hand-E2-e2-unused-prefix-on-root__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	ok	
+hand-E2-e2-unused-prefix-on-root__twin.xml	hand/E2	ok		ok	
+hand-E2-e2-xsi-attribute-in-a-skipped-descendant__negative.xml	hand/E2	error	the http://www.w3.org/2001/XMLSchema-instance (XMLSchema-instance) namespace is not allowed in a FHIR resource	error	Undefined element 'zz' at /f:Patient
+hand-E3-e3-doctype-before-the-root__negative.xml	hand/E3	error	directive <!DOCTYPE Patient> (a DTD) is not allowed in a FHIR resource	error	DOCTYPE is disallowed when the feature "http://apache.org/xml/features/disallow-doctype-decl" set to true.
+hand-E3-e3-doctype-before-the-root__twin.xml	hand/E3	ok		ok	
+hand-E3-e3-doctype-in-a-known-element__negative.xml	hand/E3	error	directive <!DOCTYPE x> (a DTD) is not allowed in a FHIR resource (at /Patient/name)	error	org.xml.sax.SAXException: Scanner State 24 not Recognized 
+hand-E3-e3-doctype-in-a-known-element__twin.xml	hand/E3	ok		error	Element must have some content || Constraint failed: ele-1: 'All FHIR elements must have a @value or children' (defined in http://hl7.org/fhir/StructureDefinition/Element
+hand-E3-e3-doctype-in-an-unknown-element__negative.xml	hand/E3	error	directive <!DOCTYPE x> (a DTD) is not allowed in a FHIR resource (at /Patient/zz)	error	org.xml.sax.SAXException: Scanner State 24 not Recognized 
+hand-E3-e3-doctype-in-an-unknown-element__twin.xml	hand/E3	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E3-e3-doctype-in-an-unknown-resource__negative.xml	hand/E3	error	capturing unknown resource "Foo": directive <!DOCTYPE x> (a DTD) is not allowed in a FHIR resource	error	org.xml.sax.SAXException: Scanner State 24 not Recognized 
+hand-E3-e3-doctype-in-an-unknown-resource__twin.xml	hand/E3	ok		exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E4-e4-cdata-after-the-root__negative.xml	hand/E4	error	unexpected text "zz" outside the root element	error	Comment must start with "<!--".
+hand-E4-e4-cdata-after-the-root__twin.xml	hand/E4	ok		ok	
+hand-E4-e4-cdata-before-the-root__negative.xml	hand/E4	error	unexpected text "zz" outside the root element	error	The markup in the document preceding the root element must be well-formed.
+hand-E4-e4-cdata-before-the-root__twin.xml	hand/E4	ok		ok	
+hand-E4-e4-misc-around-the-root.xml	hand/E4	findings	ProcessingInstruction@/ | ProcessingInstruction@/	error	No processing instructions allowed in resources
+hand-E4-e4-no-break-space-after-the-root__negative.xml	hand/E4	error	unexpected text "\u00a0" outside the root element	error	Content is not allowed in trailing section.
+hand-E4-e4-no-break-space-after-the-root__twin.xml	hand/E4	ok		ok	
+hand-E4-e4-no-break-space-before-the-root__negative.xml	hand/E4	error	unexpected text "\u00a0" outside the root element	error	The XML encoding is invalid (must be UTF-8, not 'null') || Content is not allowed in prolog.
+hand-E4-e4-no-break-space-before-the-root__twin.xml	hand/E4	ok		error	The XML encoding is invalid (must be UTF-8, not 'null')
+hand-E4-e4-pi-in-a-primitive.xml	hand/E4	findings	ProcessingInstruction@/Patient/active[0]	error	Node type 7 is not allowed
+hand-E4-e4-pi-in-an-unknown-element.xml	hand/E4	findings	UnknownElement@/Patient/zz[0] | ProcessingInstruction@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E4-e4-pi-in-an-unknown-resource-is-not-informed.xml	hand/E4	ok		exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E4-e4-pi-inside.xml	hand/E4	findings	ProcessingInstruction@/Patient | ProcessingInstruction@/Patient/name[0]	error	Node type 7 is not allowed || Node type 7 is not allowed
+hand-E4-e4-second-root-after__negative.xml	hand/E4	error	element <Patient> outside the root element: a document has one root	error	The markup in the document following the root element must be well-formed.
+hand-E4-e4-second-root-after__twin.xml	hand/E4	ok		ok	
+hand-E4-e4-second-root-before__negative.xml	hand/E4	error	element <Patient> outside the root element: a document has one root	error	The markup in the document following the root element must be well-formed.
+hand-E4-e4-second-root-before__twin.xml	hand/E4	ok		ok	
+hand-E4-e4-text-after-the-root__negative.xml	hand/E4	error	unexpected text "zz" outside the root element	error	Content is not allowed in trailing section.
+hand-E4-e4-text-after-the-root__twin.xml	hand/E4	ok		ok	
+hand-E4-e4-text-before-the-root__negative.xml	hand/E4	error	unexpected text "zz" outside the root element	error	The XML encoding is invalid (must be UTF-8, not 'null') || Content is not allowed in prolog.
+hand-E4-e4-text-before-the-root__twin.xml	hand/E4	ok		ok	
+hand-E5-e5-cdata-in-a-primitive__negative.xml	hand/E5	error	unexpected text "zz" at /Patient/active: FHIR XML carries a primitive's value in the value attribute, never as	error	Text should not be present ('zz')
+hand-E5-e5-cdata-in-a-primitive__twin.xml	hand/E5	ok		ok	
+hand-E5-e5-no-break-space-alone__negative.xml	hand/E5	error	unexpected text "\u00a0" at /Patient/active: FHIR XML carries a primitive's value in the value attribute, neve	error	Text should not be present (' ')
+hand-E5-e5-no-break-space-alone__twin.xml	hand/E5	ok		ok	
+hand-E5-e5-text-in-a-backbone__negative.xml	hand/E5	error	unexpected text "zz" at /Patient/contact: only white space may sit between FHIR elements	error	Text should not be present ('zz') || Constraint failed: pat-1: 'SHALL at least contain a contact's details or a reference to an organization'
+hand-E5-e5-text-in-a-backbone__twin.xml	hand/E5	ok		error	Constraint failed: pat-1: 'SHALL at least contain a contact's details or a reference to an organization'
+hand-E5-e5-text-in-a-complex-type__negative.xml	hand/E5	error	unexpected text "zz" at /Patient/name: only white space may sit between FHIR elements	error	Text should not be present ('zz')
+hand-E5-e5-text-in-a-complex-type__twin.xml	hand/E5	ok		ok	
+hand-E5-e5-text-in-a-primitive__negative.xml	hand/E5	error	unexpected text "zz" at /Patient/active: FHIR XML carries a primitive's value in the value attribute, never as	error	Text should not be present ('zz')
+hand-E5-e5-text-in-a-primitive__twin.xml	hand/E5	ok		ok	
+hand-E5-e5-text-in-a-resource__negative.xml	hand/E5	error	unexpected text "zz" at /Patient: only white space may sit between FHIR elements	error	Text should not be present ('zz')
+hand-E5-e5-text-in-a-resource__twin.xml	hand/E5	ok		ok	
+hand-E5-e5-text-in-an-unknown-element__negative.xml	hand/E5	error	unexpected text "text" at /Patient/zz: only white space may sit between FHIR elements	error	Undefined element 'zz' at /f:Patient
+hand-E5-e5-text-in-an-unknown-element__twin.xml	hand/E5	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-E5-e5-text-in-an-unknown-resource__negative.xml	hand/E5	error	capturing unknown resource "Foo": unexpected text "zz" between the elements of an unknown resource	exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E5-e5-text-in-an-unknown-resource__twin.xml	hand/E5	ok		exception	Validation failed: Contained resource does not appear to be a FHIR resource (unknown name 'Foo')
+hand-E6-e6-contained-empty__negative.xml	hand/E6	error	element <contained> at /Patient/contained must hold exactly one resource: it is empty	exception	Validation failed: Cannot invoke "org.w3c.dom.Element.getLocalName()" because "res" is null
+hand-E6-e6-contained-empty__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || The contained resource 'b1' is not referenced to from els
+hand-E6-e6-contained-two-resources__negative.xml	hand/E6	error	element <contained> at /Patient/contained/Basic must hold exactly one resource: a second resource, <Basic>	error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || The contained resource 'b1' is not referenced to from els
+hand-E6-e6-contained-two-resources__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || The contained resource 'b1' is not referenced to from els
+hand-E6-e6-contained-unwrapped-alone.xml	hand/E6	findings	UnknownElement@/Patient/Basic[0]	error	Undefined element 'Basic' at /f:Patient
+hand-E6-e6-contained-unwrapped-then-wrapped.xml	hand/E6	findings	UnknownElement@/Patient/Basic[0]	error	Undefined element 'Basic' at /f:Patient || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || The contained 
+hand-E6-e6-contained-wrapped-then-unwrapped.xml	hand/E6	findings	UnknownElement@/Patient/Basic[0]	error	Undefined element 'Basic' at /f:Patient || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || The contained 
+hand-E6-e6-entry-resource-empty__negative.xml	hand/E6	error	element <resource> at /Bundle/entry/resource must hold exactly one resource: it is empty	exception	Validation failed: Cannot invoke "org.w3c.dom.Element.getLocalName()" because "res" is null
+hand-E6-e6-entry-resource-empty__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || Except for transactions and batches, each entry in a Bund
+hand-E6-e6-entry-resource-two-resources__negative.xml	hand/E6	error	element <resource> at /Bundle/entry/resource/Basic must hold exactly one resource: a second resource, <Basic>	error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || Except for transactions and batches, each entry in a Bund
+hand-E6-e6-entry-resource-two-resources__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || Except for transactions and batches, each entry in a Bund
+hand-E6-e6-entry-resource-unwrapped-alone.xml	hand/E6	findings	UnwrappedResource@/Bundle/entry[0]/Basic[0]	error	Undefined element 'Basic' at /f:Bundle/f:entry || Constraint failed: bdl-5: 'must be a resource unless there's a request or response' || Constraint failed: ele-1: 'All FH
+hand-E6-e6-entry-resource-unwrapped-then-wrapped__negative.xml	hand/E6	error	element <resource> at /Bundle/entry/resource must hold exactly one resource: the resource is also written with	error	Undefined element 'Basic' at /f:Bundle/f:entry || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || Except 
+hand-E6-e6-entry-resource-wrapped-alone__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || Except for transactions and batches, each entry in a Bund
+hand-E6-e6-entry-resource-wrapped-then-unwrapped__negative.xml	hand/E6	error	element <resource> at /Bundle/entry/Basic must hold exactly one resource: <Basic> is a second resource for it	error	Undefined element 'Basic' at /f:Bundle/f:entry || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1) || Except 
+hand-E6-e6-entry-response-outcome-empty__negative.xml	hand/E6	error	element <outcome> at /Bundle/entry/response/outcome must hold exactly one resource: it is empty	exception	Validation failed: Cannot invoke "org.w3c.dom.Element.getLocalName()" because "res" is null
+hand-E6-e6-entry-response-outcome-empty__twin.xml	hand/E6	ok		error	OperationOutcome.issue: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/OperationOutcome|4.0.1)
+hand-E6-e6-entry-response-outcome-two-resources__negative.xml	hand/E6	error	element <outcome> at /Bundle/entry/response/outcome/Basic must hold exactly one resource: a second resource, <	error	OperationOutcome.issue: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/OperationOutcome|4.0.1)
+hand-E6-e6-entry-response-outcome-two-resources__twin.xml	hand/E6	ok		error	OperationOutcome.issue: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/OperationOutcome|4.0.1)
+hand-E6-e6-entry-response-outcome-unwrapped-alone.xml	hand/E6	findings	UnwrappedResource@/Bundle/entry[0]/response[0]/OperationOutcome[0]	error	Undefined element 'OperationOutcome' at /f:Bundle/f:entry/f:response
+hand-E6-e6-entry-response-outcome-unwrapped-then-wrapped__negative.xml	hand/E6	error	element <outcome> at /Bundle/entry/response/outcome must hold exactly one resource: the resource is also writt	error	Undefined element 'Basic' at /f:Bundle/f:entry/f:response || OperationOutcome.issue: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/
+hand-E6-e6-entry-response-outcome-wrapped-alone__twin.xml	hand/E6	ok		error	OperationOutcome.issue: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/OperationOutcome|4.0.1)
+hand-E6-e6-entry-response-outcome-wrapped-then-unwrapped__negative.xml	hand/E6	error	element <outcome> at /Bundle/entry/response/Basic must hold exactly one resource: <Basic> is a second resource	error	Undefined element 'Basic' at /f:Bundle/f:entry/f:response || OperationOutcome.issue: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/
+hand-E6-e6-parameter-resource-empty__negative.xml	hand/E6	error	element <resource> at /Parameters/parameter/resource must hold exactly one resource: it is empty	exception	Validation failed: Cannot invoke "org.w3c.dom.Element.getLocalName()" because "res" is null
+hand-E6-e6-parameter-resource-empty__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1)
+hand-E6-e6-parameter-resource-two-resources__negative.xml	hand/E6	error	element <resource> at /Parameters/parameter/resource/Basic must hold exactly one resource: a second resource, 	error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1)
+hand-E6-e6-parameter-resource-two-resources__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1)
+hand-E6-e6-parameter-resource-unwrapped-alone.xml	hand/E6	findings	UnwrappedResource@/Parameters/parameter[0]/Basic[0]	error	Undefined element 'Basic' at /f:Parameters/f:parameter || Constraint failed: inv-1: 'A parameter must have one and only one of (value, resource, part)'
+hand-E6-e6-parameter-resource-unwrapped-then-wrapped__negative.xml	hand/E6	error	element <resource> at /Parameters/parameter/resource must hold exactly one resource: the resource is also writ	error	Undefined element 'Basic' at /f:Parameters/f:parameter || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1)
+hand-E6-e6-parameter-resource-wrapped-alone__twin.xml	hand/E6	ok		error	Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1)
+hand-E6-e6-parameter-resource-wrapped-then-unwrapped__negative.xml	hand/E6	error	element <resource> at /Parameters/parameter/Basic must hold exactly one resource: <Basic> is a second resource	error	Undefined element 'Basic' at /f:Parameters/f:parameter || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Basic|4.0.1)
+hand-E7-e7-iso-8859-1__negative.xml	hand/E7	error	failed to find root element: xml: opening charset "ISO-8859-1": FHIR XML resources SHALL be exchanged using UT	error	The XML encoding is invalid (must be UTF-8, not 'ISO-8')
+hand-E7-e7-iso-8859-1__twin.xml	hand/E7	ok		ok	
+hand-E7-e7-lowercase-utf-8.xml	hand/E7	ok		ok	
+hand-E7-e7-no-declaration.xml	hand/E7	ok		ok	
+hand-E7-e7-utf-16__negative.xml	hand/E7	error	failed to find root element: xml: opening charset "UTF-16": FHIR XML resources SHALL be exchanged using UTF-8 	error	The XML encoding is invalid (must be UTF-8, not 'UTF-1') || Content is not allowed in prolog.
+hand-E7-e7-utf-16__twin.xml	hand/E7	ok		ok	
+hand-findings-a-b-a-is-duplicate-and-out-of-order.xml	hand/findings	findings	DuplicateElement@/Patient/active[1] | OutOfOrderElement@/Patient/active[1]	error	As specified by profile http://hl7.org/fhir/StructureDefinition/Patient|4.0.1, Element 'active' is out of order (found after gender) || Patient.active: max allowed = 1, b
+hand-findings-bound-prefix-value-is-not-value.xml	hand/findings	findings	UnknownAttribute@/Patient/active[0]/@{urn:zz:p}value	error	Undefined attribute '@p:value' on active for type boolean || Constraint failed: ele-1: 'All FHIR elements must have a @value or children' (defined in http://hl7.org/fhir/
+hand-findings-descendants-of-an-unknown-element-are-not-findings.xml	hand/findings	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-findings-duplicate-in-contained.xml	hand/findings	findings	DuplicateElement@/Patient/contained[0]/Basic[0]/id[1]	exception	Validation failed: Attempt to read a single element when there is more than one present (id)
+hand-findings-duplicate-singleton-last-wins.xml	hand/findings	findings	DuplicateElement@/Patient/gender[1]	error	Patient.gender: max allowed = 1, but found 2 (from http://hl7.org/fhir/StructureDefinition/Patient|4.0.1)
+hand-findings-duplicate-wrapper-in-bundle-entry.xml	hand/findings	findings	DuplicateElement@/Bundle/entry[0]/resource[1]	exception	Validation failed: Attempt to read a single element when there is more than one present (resource)
+hand-findings-extension-after-the-own-elements-is-out-of-order.xml	hand/findings	findings	OutOfOrderElement@/Patient/extension[0]	error	As specified by profile http://hl7.org/fhir/StructureDefinition/Patient|4.0.1, Element 'extension' is out of order (found after active) || Extension.url must be an absolu
+hand-findings-known-child-of-a-primitive-and-an-unknown.xml	hand/findings	findings	UnknownElement@/Patient/active[0]/zz[0]	error	Undefined element 'zz' at /f:Patient/f:active || Extension.url must be an absolute URL
+hand-findings-line-and-column-after-blank-lines.xml	hand/findings	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-findings-line-and-column-with-crlf-and-multibyte.xml	hand/findings	findings	UnknownElement@/Patient/name[0]/zz[0]	error	Undefined element 'zz' at /f:Patient/f:name
+hand-findings-namespace-declarations-are-not-attributes.xml	hand/findings	ok		ok	
+hand-findings-out-of-order-in-a-backbone.xml	hand/findings	findings	OutOfOrderElement@/Patient/contact[0]/name[0]	error	As specified by profile http://hl7.org/fhir/StructureDefinition/Patient|4.0.1, Element 'name' is out of order (found after gender)
+hand-findings-out-of-order-in-a-datatype.xml	hand/findings	findings	OutOfOrderElement@/Patient/name[0]/family[0]	error	As specified by profile http://hl7.org/fhir/StructureDefinition/HumanName|4.0.1, Element 'family' is out of order (found after given)
+hand-findings-out-of-order-in-bundle-entry.xml	hand/findings	findings	OutOfOrderElement@/Bundle/entry[0]/fullUrl[0]	error	Constraint failed: bdl-5: 'must be a resource unless there's a request or response' || As specified by profile http://hl7.org/fhir/StructureDefinition/Bundle|4.0.1, Eleme
+hand-findings-ranks-3-1-2.xml	hand/findings	findings	OutOfOrderElement@/Patient/active[0] | OutOfOrderElement@/Patient/name[0]	error	As specified by profile http://hl7.org/fhir/StructureDefinition/Patient|4.0.1, Element 'active' is out of order (found after birthDate)
+hand-findings-repeated-array-element-in-order-is-not-a-finding.xml	hand/findings	ok		ok	
+hand-findings-same-offset-attribute-before-duplicate.xml	hand/findings	findings	UnknownAttribute@/Patient/gender[1]/@zz | DuplicateElement@/Patient/gender[1]	error	Undefined attribute '@zz' on gender for type code || Patient.gender: max allowed = 1, but found 2 (from http://hl7.org/fhir/StructureDefinition/Patient|4.0.1)
+hand-findings-same-offset-same-class-in-source-order.xml	hand/findings	findings	UnknownAttribute@/Patient/active[0]/@b | UnknownAttribute@/Patient/active[0]/@a	error	Undefined attribute '@a' on active for type boolean || Undefined attribute '@b' on active for type boolean
+hand-findings-two-variants-of-a-choice.xml	hand/findings	findings	DuplicateElement@/Patient/deceasedDateTime[0]	error	Patient.deceased[x]: max allowed = 1, but found 2 (from http://hl7.org/fhir/StructureDefinition/Patient|4.0.1) || Extension.url must be an absolute URL || Extension.url m
+hand-findings-unbound-prefix-value-is-not-value.xml	hand/findings	findings	UnknownAttribute@/Patient/active[0]/@{q}value	error	The prefix "q" for attribute "q:value" associated with an element type "active" is not bound.
+hand-findings-unknown-attribute-on-a-backbone.xml	hand/findings	findings	UnknownAttribute@/Patient/contact[0]/@zz	error	Undefined attribute '@zz' on contact for type BackboneElement || Constraint failed: pat-1: 'SHALL at least contain a contact's details or a reference to an organization'
+hand-findings-unknown-attribute-on-a-datatype.xml	hand/findings	findings	UnknownAttribute@/Patient/name[0]/@zz	error	Undefined attribute '@zz' on name for type HumanName
+hand-findings-unknown-attribute-on-a-primitive.xml	hand/findings	findings	UnknownAttribute@/Patient/active[0]/@zz	error	Undefined attribute '@zz' on active for type boolean
+hand-findings-unknown-attribute-on-a-resource.xml	hand/findings	findings	UnknownAttribute@/Patient/@zz	error	Undefined attribute '@zz' on Patient for type Patient
+hand-findings-unknown-attribute-on-an-extension.xml	hand/findings	findings	UnknownAttribute@/Patient/extension[0]/@zz	error	Undefined attribute '@zz' on extension for type Extension || Extension.url must be an absolute URL
+hand-findings-unknown-element-in-a-backbone.xml	hand/findings	findings	UnknownElement@/Patient/contact[0]/zz[0]	error	Undefined element 'zz' at /f:Patient/f:contact || Constraint failed: pat-1: 'SHALL at least contain a contact's details or a reference to an organization'
+hand-findings-unknown-element-in-a-datatype.xml	hand/findings	findings	UnknownElement@/Patient/name[0]/zz[0]	error	Undefined element 'zz' at /f:Patient/f:name
+hand-findings-unknown-element-in-a-primitive.xml	hand/findings	findings	UnknownElement@/Patient/active[0]/zz[0]	error	Undefined element 'zz' at /f:Patient/f:active
+hand-findings-unknown-element-in-a-resource.xml	hand/findings	findings	UnknownElement@/Patient/zz[0]	error	Undefined element 'zz' at /f:Patient
+hand-findings-unknown-element-in-bundle-entry.xml	hand/findings	findings	UnknownElement@/Bundle/entry[0]/zz[0]	error	Undefined element 'zz' at /f:Bundle/f:entry || Constraint failed: bdl-5: 'must be a resource unless there's a request or response' || Basic.code: minimum required = 1, bu
+hand-findings-unknown-element-in-contained.xml	hand/findings	findings	UnknownElement@/Patient/contained[0]/Basic[0]/zz[0]	error	Undefined element 'zz' at Basic || Resource requires an id, but none is present || Basic.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureD
+hand-findings-unknown-elements-share-an-index-and-do-not-move-the-order.xml	hand/findings	findings	UnknownElement@/Patient/zz[0] | UnknownElement@/Patient/zz[1] | UnknownElement@/Patient/yy[0]	error	Undefined element 'zz' at /f:Patient || Undefined element 'yy' at /f:Patient
+hand-findings-value-and-prefixed-value-together.xml	hand/findings	findings	UnknownAttribute@/Patient/gender[0]/@{urn:zz:p}value	error	Undefined attribute '@p:value' on gender for type code
+hand-findings-xml-id-is-not-id.xml	hand/findings	findings	UnknownAttribute@/Patient/name[0]/@{http://www.w3.org/XML/1998/namespace}id	error	Undefined attribute '@xml:id' on name for type HumanName
+hand-findings-xml-lang-is-a-finding.xml	hand/findings	findings	UnknownAttribute@/Patient/name[0]/family[0]/@{http://www.w3.org/XML/1998/namespace}lang	error	Undefined attribute '@xml:lang' on family for type string
+hand-knownloss-loss-duplicate-attributes.xml	hand/knownloss	ok		error	Attribute "value" was already specified for element "gender".
+hand-knownloss-loss-empty-cdata-after-the-root.xml	hand/knownloss	ok		error	Comment must start with "<!--".
+hand-knownloss-loss-empty-cdata-before-the-root.xml	hand/knownloss	ok		error	The markup in the document preceding the root element must be well-formed.
+hand-knownloss-loss-late-declaration-after-comment.xml	hand/knownloss	ok		error	The processing instruction target matching "[xX][mM][lL]" is not allowed.
+hand-knownloss-loss-late-declaration-after-space.xml	hand/knownloss	ok		error	The XML encoding is invalid (must be UTF-8, not 'null') || The processing instruction target matching "[xX][mM][lL]" is not allowed.
+hand-knownloss-loss-malformed-declaration-empty.xml	hand/knownloss	ok		error	The processing instruction target matching "[xX][mM][lL]" is not allowed.
+hand-knownloss-loss-malformed-declaration-junk.xml	hand/knownloss	ok		error	A pseudo attribute name is expected.
+hand-knownloss-loss-space-cdata-after-the-root.xml	hand/knownloss	ok		error	Comment must start with "<!--".
+hand-knownloss-loss-space-cdata-before-the-root.xml	hand/knownloss	ok		error	The markup in the document preceding the root element must be well-formed.
+hand-knownloss-loss-space-cdata-in-a-complex-type.xml	hand/knownloss	ok		ok	
+hand-knownloss-loss-space-cdata-in-a-primitive.xml	hand/knownloss	ok		ok	
+hand-knownloss-loss-xml-pi-inside-an-element.xml	hand/knownloss	ok		error	The processing instruction target matching "[xX][mM][lL]" is not allowed.
+hand-knownloss-loss-xmlns-xml-to-another-uri.xml	hand/knownloss	ok		error	The prefix "xml" cannot be bound to any namespace other than its usual namespace; neither can the namespace for "xml" be bound to any prefix other than "xml".

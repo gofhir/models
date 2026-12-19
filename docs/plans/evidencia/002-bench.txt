@@ -1,0 +1,786 @@
+# Benchmark del incremento 002 (criterio 5), 18-12-2026.
+# Maquina: Apple M4 Pro (12 nucleos), darwin/arm64. go version go1.26.0 darwin/arm64
+# Carga (uptime) al inicio y al final: 23:29  up  5:05, 23 users, load averages: 4.31 5.23 5.57 / 23:39  up  5:16, 23 users, load averages: 5.93 6.00 5.94
+# Archivo: conformance/xml_decode_bench_test.go (decodificacion sola, sin JSON; corpus cargado antes del temporizador) y
+#   conformance/xml_report_bench_test.go (modo informe; solo en el arbol nuevo).
+# main = commit 7fdb180 (worktree) + el mismo archivo de benchmark; new = arbol de trabajo de fix/xml-reader-rigor.
+# Metodo: binarios de test precompilados; 10 rondas intercaladas main/new, cada una '-test.bench XMLDecode -test.benchtime=3x -test.benchmem'; benchstat main=... new=...
+# Informe: 5 rondas de '-test.bench XMLReport' del arbol nuevo, comparadas con las 10 de decodificacion del mismo arbol (columna 'report').
+# Presupuesto: UnmarshalResourceXML <= +10 % en tiempo y en asignaciones por version.
+# Resultado: tiempo sin diferencia significativa (corpus -0.4 %, -0.9 %, -0.9 %; p>0.1); allocs +0.01 % en el corpus; el peor caso es el recurso chico (+2 allocs de 155, +1.29 %; +4.17 % B/op).
+
+############ benchstat: main vs new (UnmarshalResourceXML) ############
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+                                       │     main     │                 new                 │
+                                       │    sec/op    │    sec/op     vs base               │
+XMLDecodeCorpus/r4-12                     2.445 ±  1%    2.435 ±  1%       ~ (p=0.529 n=10)
+XMLDecodeCorpus/r4b-12                    1.619 ±  3%    1.604 ±  2%       ~ (p=0.529 n=10)
+XMLDecodeCorpus/r5-12                     1.812 ±  5%    1.795 ±  2%       ~ (p=0.143 n=10)
+XMLDecodeSynthetic/r4/backbones-12       3.100m ±  8%   3.080m ±  3%       ~ (p=0.739 n=10)
+XMLDecodeSynthetic/r4/bundle-12          1.890m ±  7%   1.867m ±  4%       ~ (p=0.353 n=10)
+XMLDecodeSynthetic/r4/deep_nesting-12    113.1µ ±  3%   115.6µ ±  4%       ~ (p=0.183 n=10)
+XMLDecodeSynthetic/r4/long_arrays-12     5.072m ±  4%   5.229m ±  4%       ~ (p=0.075 n=10)
+XMLDecodeSynthetic/r4/small-12           7.424µ ± 15%   7.153µ ± 13%       ~ (p=0.955 n=10)
+XMLDecodeSynthetic/r4b/backbones-12      2.947m ±  4%   2.995m ±  3%       ~ (p=0.247 n=10)
+XMLDecodeSynthetic/r4b/bundle-12         1.851m ±  3%   1.886m ±  3%       ~ (p=0.089 n=10)
+XMLDecodeSynthetic/r4b/deep_nesting-12   112.0µ ±  4%   114.1µ ± 10%  +1.83% (p=0.043 n=10)
+XMLDecodeSynthetic/r4b/long_arrays-12    5.153m ±  2%   5.182m ±  3%       ~ (p=0.353 n=10)
+XMLDecodeSynthetic/r4b/small-12          7.320µ ± 27%   7.639µ ± 10%       ~ (p=0.755 n=10)
+XMLDecodeSynthetic/r5/backbones-12       3.036m ±  4%   3.013m ±  2%       ~ (p=0.796 n=10)
+XMLDecodeSynthetic/r5/bundle-12          1.871m ±  3%   1.888m ±  3%       ~ (p=0.481 n=10)
+XMLDecodeSynthetic/r5/deep_nesting-12    113.1µ ±  4%   112.6µ ±  3%       ~ (p=0.436 n=10)
+XMLDecodeSynthetic/r5/long_arrays-12     5.206m ±  2%   5.222m ±  2%       ~ (p=0.971 n=10)
+XMLDecodeSynthetic/r5/small-12           7.098µ ± 15%   7.264µ ± 20%       ~ (p=0.055 n=10)
+geomean                                  1.894m         1.904m        +0.55%
+
+                                       │     main     │                 new                 │
+                                       │     B/op     │     B/op      vs base               │
+XMLDecodeCorpus/r4-12                    1.585Gi ± 0%   1.585Gi ± 0%  +0.02% (p=0.000 n=10)
+XMLDecodeCorpus/r4b-12                   1.099Gi ± 0%   1.100Gi ± 0%  +0.03% (p=0.000 n=10)
+XMLDecodeCorpus/r5-12                    1.261Gi ± 0%   1.261Gi ± 0%  +0.03% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/backbones-12       2.471Mi ± 0%   2.471Mi ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/bundle-12          1.557Mi ± 0%   1.558Mi ± 0%  +0.02% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/deep_nesting-12    138.7Ki ± 0%   140.6Ki ± 0%  +1.37% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/long_arrays-12     5.578Mi ± 0%   5.578Mi ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/small-12           6.742Ki ± 0%   7.023Ki ± 0%  +4.17% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/backbones-12      2.471Mi ± 0%   2.471Mi ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/bundle-12         1.557Mi ± 0%   1.558Mi ± 0%  +0.02% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/deep_nesting-12   138.7Ki ± 0%   140.6Ki ± 0%  +1.37% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/long_arrays-12    5.578Mi ± 0%   5.578Mi ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/small-12          6.742Ki ± 0%   7.023Ki ± 0%  +4.17% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/backbones-12       2.471Mi ± 0%   2.471Mi ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/bundle-12          1.576Mi ± 0%   1.576Mi ± 0%  +0.02% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/deep_nesting-12    142.4Ki ± 0%   144.3Ki ± 0%  +1.34% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/long_arrays-12     5.578Mi ± 0%   5.578Mi ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/small-12           6.742Ki ± 0%   7.023Ki ± 0%  +4.17% (p=0.000 n=10)
+geomean                                  1.719Mi        1.735Mi       +0.92%
+
+                                       │    main     │                new                 │
+                                       │  allocs/op  │  allocs/op   vs base               │
+XMLDecodeCorpus/r4-12                    34.86M ± 0%   34.86M ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeCorpus/r4b-12                   21.32M ± 0%   21.32M ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeCorpus/r5-12                    24.40M ± 0%   24.40M ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/backbones-12       66.05k ± 0%   66.05k ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/bundle-12          39.95k ± 0%   39.95k ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/deep_nesting-12    3.112k ± 0%   3.116k ± 0%  +0.13% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/long_arrays-12     130.1k ± 0%   130.1k ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r4/small-12            155.0 ± 0%    157.0 ± 0%  +1.29% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/backbones-12      66.05k ± 0%   66.05k ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/bundle-12         39.95k ± 0%   39.95k ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/deep_nesting-12   3.112k ± 0%   3.116k ± 0%  +0.13% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/long_arrays-12    130.1k ± 0%   130.1k ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r4b/small-12           155.0 ± 0%    157.0 ± 0%  +1.29% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/backbones-12       66.05k ± 0%   66.05k ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/bundle-12          39.95k ± 0%   39.95k ± 0%  +0.01% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/deep_nesting-12    3.112k ± 0%   3.116k ± 0%  +0.13% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/long_arrays-12     130.1k ± 0%   130.1k ± 0%  +0.00% (p=0.000 n=10)
+XMLDecodeSynthetic/r5/small-12            155.0 ± 0%    157.0 ± 0%  +1.29% (p=0.000 n=10)
+geomean                                  40.40k        40.50k       +0.24%
+
+                                       │     main      │                 new                  │
+                                       │      B/s      │      B/s       vs base               │
+XMLDecodeSynthetic/r4/backbones-12       28.52Mi ±  7%   28.71Mi ±  3%       ~ (p=0.755 n=10)
+XMLDecodeSynthetic/r4/bundle-12          28.38Mi ±  7%   28.73Mi ±  4%       ~ (p=0.342 n=10)
+XMLDecodeSynthetic/r4/deep_nesting-12    28.44Mi ±  3%   27.81Mi ±  4%       ~ (p=0.183 n=10)
+XMLDecodeSynthetic/r4/long_arrays-12     29.47Mi ±  3%   28.59Mi ±  4%       ~ (p=0.066 n=10)
+XMLDecodeSynthetic/r4/small-12           25.07Mi ± 13%   26.00Mi ± 12%       ~ (p=0.955 n=10)
+XMLDecodeSynthetic/r4b/backbones-12      30.01Mi ±  4%   29.52Mi ±  3%       ~ (p=0.247 n=10)
+XMLDecodeSynthetic/r4b/bundle-12         28.98Mi ±  3%   28.45Mi ±  3%       ~ (p=0.089 n=10)
+XMLDecodeSynthetic/r4b/deep_nesting-12   28.71Mi ±  4%   28.19Mi ±  9%  -1.79% (p=0.043 n=10)
+XMLDecodeSynthetic/r4b/long_arrays-12    29.00Mi ±  2%   28.84Mi ±  3%       ~ (p=0.325 n=10)
+XMLDecodeSynthetic/r4b/small-12          25.41Mi ± 21%   24.38Mi ±  9%       ~ (p=0.755 n=10)
+XMLDecodeSynthetic/r5/backbones-12       29.13Mi ±  4%   29.34Mi ±  2%       ~ (p=0.780 n=10)
+XMLDecodeSynthetic/r5/bundle-12          28.67Mi ±  3%   28.41Mi ±  3%       ~ (p=0.481 n=10)
+XMLDecodeSynthetic/r5/deep_nesting-12    28.44Mi ±  4%   28.56Mi ±  3%       ~ (p=0.436 n=10)
+XMLDecodeSynthetic/r5/long_arrays-12     28.72Mi ±  2%   28.62Mi ±  2%       ~ (p=0.928 n=10)
+XMLDecodeSynthetic/r5/small-12           26.20Mi ± 13%   25.60Mi ± 16%       ~ (p=0.055 n=10)
+geomean                                  28.17Mi         27.95Mi        -0.81%
+
+############ benchstat: new decode vs new report (UnmarshalResourceXMLReport, sin presupuesto) ############
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+                                       │    decode    │                report                 │
+                                       │    sec/op    │    sec/op     vs base                 │
+XMLDecodeCorpus/r4-12                     2.435 ±  1%    2.482 ± ∞ ¹  +1.95% (p=0.028 n=10+5)
+XMLDecodeCorpus/r4b-12                    1.604 ±  2%    1.632 ± ∞ ¹  +1.76% (p=0.040 n=10+5)
+XMLDecodeCorpus/r5-12                     1.795 ±  2%    1.827 ± ∞ ¹  +1.81% (p=0.013 n=10+5)
+XMLDecodeSynthetic/r4/backbones-12       3.080m ±  3%   3.223m ± ∞ ¹  +4.65% (p=0.013 n=10+5)
+XMLDecodeSynthetic/r4/bundle-12          1.867m ±  4%   1.987m ± ∞ ¹  +6.41% (p=0.013 n=10+5)
+XMLDecodeSynthetic/r4/deep_nesting-12    115.6µ ±  4%   123.0µ ± ∞ ¹  +6.37% (p=0.028 n=10+5)
+XMLDecodeSynthetic/r4/long_arrays-12     5.229m ±  4%   5.409m ± ∞ ¹  +3.45% (p=0.040 n=10+5)
+XMLDecodeSynthetic/r4/small-12           7.153µ ± 13%   7.764µ ± ∞ ¹       ~ (p=0.158 n=10+5)
+XMLDecodeSynthetic/r4b/backbones-12      2.995m ±  3%   3.144m ± ∞ ¹  +4.98% (p=0.013 n=10+5)
+XMLDecodeSynthetic/r4b/bundle-12         1.886m ±  3%   1.972m ± ∞ ¹  +4.58% (p=0.028 n=10+5)
+XMLDecodeSynthetic/r4b/deep_nesting-12   114.1µ ± 10%   119.9µ ± ∞ ¹       ~ (p=0.075 n=10+5)
+XMLDecodeSynthetic/r4b/long_arrays-12    5.182m ±  3%   5.447m ± ∞ ¹  +5.11% (p=0.019 n=10+5)
+XMLDecodeSynthetic/r4b/small-12          7.639µ ± 10%   8.972µ ± ∞ ¹       ~ (p=0.206 n=10+5)
+XMLDecodeSynthetic/r5/backbones-12       3.013m ±  2%   3.119m ± ∞ ¹  +3.51% (p=0.028 n=10+5)
+XMLDecodeSynthetic/r5/bundle-12          1.888m ±  3%   1.931m ± ∞ ¹       ~ (p=0.129 n=10+5)
+XMLDecodeSynthetic/r5/deep_nesting-12    112.6µ ±  3%   120.0µ ± ∞ ¹  +6.52% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/long_arrays-12     5.222m ±  2%   5.407m ± ∞ ¹  +3.53% (p=0.003 n=10+5)
+XMLDecodeSynthetic/r5/small-12           7.264µ ± 20%   7.667µ ± ∞ ¹       ~ (p=0.291 n=10+5)
+geomean                                  1.904m         2.002m        +5.14%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                       │    decode    │                 report                  │
+                                       │     B/op     │     B/op       vs base                  │
+XMLDecodeCorpus/r4-12                    1.585Gi ± 0%   1.589Gi ± ∞ ¹   +0.22% (p=0.001 n=10+5)
+XMLDecodeCorpus/r4b-12                   1.100Gi ± 0%   1.103Gi ± ∞ ¹   +0.32% (p=0.001 n=10+5)
+XMLDecodeCorpus/r5-12                    1.261Gi ± 0%   1.265Gi ± ∞ ¹   +0.34% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/backbones-12       2.471Mi ± 0%   2.473Mi ± ∞ ¹   +0.08% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/bundle-12          1.558Mi ± 0%   1.560Mi ± ∞ ¹   +0.14% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/deep_nesting-12    140.6Ki ± 0%   165.5Ki ± ∞ ¹  +17.68% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/long_arrays-12     5.578Mi ± 0%   5.579Mi ± ∞ ¹   +0.02% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/small-12           7.023Ki ± 0%   8.039Ki ± ∞ ¹  +14.46% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/backbones-12      2.471Mi ± 0%   2.473Mi ± ∞ ¹   +0.08% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/bundle-12         1.558Mi ± 0%   1.560Mi ± ∞ ¹   +0.14% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/deep_nesting-12   140.6Ki ± 0%   165.5Ki ± ∞ ¹  +17.68% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/long_arrays-12    5.578Mi ± 0%   5.579Mi ± ∞ ¹   +0.02% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/small-12          7.023Ki ± 0%   8.039Ki ± ∞ ¹  +14.46% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/backbones-12       2.471Mi ± 0%   2.473Mi ± ∞ ¹   +0.08% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/bundle-12          1.576Mi ± 0%   1.578Mi ± ∞ ¹   +0.14% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/deep_nesting-12    144.3Ki ± 0%   169.2Ki ± ∞ ¹  +17.23% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/long_arrays-12     5.578Mi ± 0%   5.579Mi ± ∞ ¹   +0.02% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/small-12           7.023Ki ± 0%   8.039Ki ± ∞ ¹  +14.46% (p=0.001 n=10+5)
+geomean                                  1.735Mi        1.824Mi         +5.16%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                       │   decode    │                report                 │
+                                       │  allocs/op  │  allocs/op    vs base                 │
+XMLDecodeCorpus/r4-12                    34.86M ± 0%   34.89M ± ∞ ¹  +0.09% (p=0.001 n=10+5)
+XMLDecodeCorpus/r4b-12                   21.32M ± 0%   21.35M ± ∞ ¹  +0.14% (p=0.001 n=10+5)
+XMLDecodeCorpus/r5-12                    24.40M ± 0%   24.44M ± ∞ ¹  +0.14% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/backbones-12       66.05k ± 0%   66.07k ± ∞ ¹  +0.02% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/bundle-12          39.95k ± 0%   39.97k ± ∞ ¹  +0.05% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/deep_nesting-12    3.116k ± 0%   3.307k ± ∞ ¹  +6.13% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/long_arrays-12     130.1k ± 0%   130.1k ± ∞ ¹  +0.01% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4/small-12            157.0 ± 0%    167.0 ± ∞ ¹  +6.37% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/backbones-12      66.05k ± 0%   66.07k ± ∞ ¹  +0.02% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/bundle-12         39.95k ± 0%   39.97k ± ∞ ¹  +0.05% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/deep_nesting-12   3.116k ± 0%   3.307k ± ∞ ¹  +6.13% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/long_arrays-12    130.1k ± 0%   130.1k ± ∞ ¹  +0.01% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r4b/small-12           157.0 ± 0%    167.0 ± ∞ ¹  +6.37% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/backbones-12       66.05k ± 0%   66.07k ± ∞ ¹  +0.02% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/bundle-12          39.95k ± 0%   39.97k ± ∞ ¹  +0.05% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/deep_nesting-12    3.116k ± 0%   3.307k ± ∞ ¹  +6.13% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/long_arrays-12     130.1k ± 0%   130.1k ± ∞ ¹  +0.01% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/small-12            157.0 ± 0%    167.0 ± ∞ ¹  +6.37% (p=0.001 n=10+5)
+geomean                                  40.50k        41.34k        +2.08%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                       │    decode     │                 report                 │
+                                       │      B/s      │      B/s       vs base                 │
+XMLDecodeSynthetic/r4/backbones-12       28.71Mi ±  3%   27.44Mi ± ∞ ¹  -4.43% (p=0.013 n=10+5)
+XMLDecodeSynthetic/r4/bundle-12          28.73Mi ±  4%   27.00Mi ± ∞ ¹  -6.04% (p=0.009 n=10+5)
+XMLDecodeSynthetic/r4/deep_nesting-12    27.81Mi ±  4%   26.15Mi ± ∞ ¹  -5.98% (p=0.028 n=10+5)
+XMLDecodeSynthetic/r4/long_arrays-12     28.59Mi ±  4%   27.63Mi ± ∞ ¹  -3.35% (p=0.040 n=10+5)
+XMLDecodeSynthetic/r4/small-12           26.00Mi ± 12%   23.96Mi ± ∞ ¹       ~ (p=0.153 n=10+5)
+XMLDecodeSynthetic/r4b/backbones-12      29.52Mi ±  3%   28.12Mi ± ∞ ¹  -4.73% (p=0.013 n=10+5)
+XMLDecodeSynthetic/r4b/bundle-12         28.45Mi ±  3%   27.20Mi ± ∞ ¹  -4.39% (p=0.028 n=10+5)
+XMLDecodeSynthetic/r4b/deep_nesting-12   28.19Mi ±  9%   26.82Mi ± ∞ ¹       ~ (p=0.075 n=10+5)
+XMLDecodeSynthetic/r4b/long_arrays-12    28.84Mi ±  3%   27.44Mi ± ∞ ¹  -4.86% (p=0.019 n=10+5)
+XMLDecodeSynthetic/r4b/small-12          24.38Mi ±  9%   20.72Mi ± ∞ ¹       ~ (p=0.206 n=10+5)
+XMLDecodeSynthetic/r5/backbones-12       29.34Mi ±  2%   28.34Mi ± ∞ ¹  -3.41% (p=0.028 n=10+5)
+XMLDecodeSynthetic/r5/bundle-12          28.41Mi ±  3%   27.78Mi ± ∞ ¹       ~ (p=0.157 n=10+5)
+XMLDecodeSynthetic/r5/deep_nesting-12    28.56Mi ±  3%   26.81Mi ± ∞ ¹  -6.13% (p=0.001 n=10+5)
+XMLDecodeSynthetic/r5/long_arrays-12     28.62Mi ±  2%   27.64Mi ± ∞ ¹  -3.43% (p=0.003 n=10+5)
+XMLDecodeSynthetic/r5/small-12           25.60Mi ± 16%   24.25Mi ± ∞ ¹       ~ (p=0.292 n=10+5)
+geomean                                  27.95Mi         26.41Mi        -5.51%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+############ tamanos ############
+# codigo generado: bytes de r*/*.go sin _test (main vs new)
+gen_code_bytes r4 main= 11280957 new= 12036606 delta=66permille
+gen_code_bytes r4b main= 11425513 new= 12195200 delta=67permille
+gen_code_bytes r5 main= 14041666 new= 14970482 delta=66permille
+binary_bytes r4 main 9023282
+binary_bytes r4b main 9163010
+binary_bytes r5 main 10566082
+binary_bytes r4 new 10409618
+binary_bytes r4b new 10565842
+binary_bytes r5 new 12315186
+# binario: programa minimo que importa la version y llama UnmarshalResourceXML (go build, sin -ldflags)
+
+# raw bench-main.txt
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2447997125 ns/op	1701880448 B/op	34856489 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1606004222 ns/op	1180310824 B/op	21315171 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1792747500 ns/op	1353791709 B/op	24400397 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3341431 ns/op	  27.75 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   2021736 ns/op	  27.82 MB/s	 1633002 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    113139 ns/op	  29.80 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5055292 ns/op	  31.00 MB/s	 5848784 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      8570 ns/op	  22.75 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2891861 ns/op	  32.06 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1828000 ns/op	  30.77 MB/s	 1632965 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    106680 ns/op	  31.61 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5075819 ns/op	  30.88 MB/s	 5848757 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      6792 ns/op	  28.71 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2944292 ns/op	  31.49 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1846500 ns/op	  30.46 MB/s	 1652224 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    112236 ns/op	  30.04 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5178139 ns/op	  30.27 MB/s	 5848805 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      8292 ns/op	  23.52 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2413654042 ns/op	1701882312 B/op	34856491 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1563726792 ns/op	1180310616 B/op	21315169 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1774753375 ns/op	1353791837 B/op	24400398 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3039653 ns/op	  30.50 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1895264 ns/op	  29.68 MB/s	 1632970 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    113139 ns/op	  29.80 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5221042 ns/op	  30.02 MB/s	 5848746 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      6917 ns/op	  28.19 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3052222 ns/op	  30.38 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1862569 ns/op	  30.20 MB/s	 1632965 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    112972 ns/op	  29.85 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5114194 ns/op	  30.64 MB/s	 5848752 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      7278 ns/op	  26.79 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3043194 ns/op	  30.47 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1935430 ns/op	  29.06 MB/s	 1652186 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    114389 ns/op	  29.48 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5869639 ns/op	  26.70 MB/s	 5848805 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      6944 ns/op	  28.08 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2434711750 ns/op	1701882216 B/op	34856490 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1646558500 ns/op	1180310808 B/op	21315171 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1892376764 ns/op	1353792002 B/op	24400399 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3095514 ns/op	  29.95 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1841930 ns/op	  30.54 MB/s	 1633018 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    109431 ns/op	  30.81 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5063167 ns/op	  30.95 MB/s	 5848752 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      9167 ns/op	  21.27 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2968097 ns/op	  31.24 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1843292 ns/op	  30.52 MB/s	 1632960 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    111472 ns/op	  30.25 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5180931 ns/op	  30.25 MB/s	 5848746 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      8250 ns/op	  23.64 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3045514 ns/op	  30.44 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1877917 ns/op	  29.95 MB/s	 1652181 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    113945 ns/op	  29.59 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5276542 ns/op	  29.70 MB/s	 5848794 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7125 ns/op	  27.37 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2448877764 ns/op	1701880464 B/op	34856488 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1617411347 ns/op	1180310786 B/op	21315171 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1827012514 ns/op	1353791794 B/op	24400398 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3217208 ns/op	  28.82 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1944319 ns/op	  28.93 MB/s	 1633018 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    114195 ns/op	  29.53 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5247014 ns/op	  29.87 MB/s	 5848789 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7639 ns/op	  25.53 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3072639 ns/op	  30.18 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1869250 ns/op	  30.09 MB/s	 1632960 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    111653 ns/op	  30.20 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5336222 ns/op	  29.37 MB/s	 5848746 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      9806 ns/op	  19.89 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3065583 ns/op	  30.24 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1959639 ns/op	  28.70 MB/s	 1652234 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    115180 ns/op	  29.28 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5287528 ns/op	  29.64 MB/s	 5848826 B/op	  130052 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      6958 ns/op	  28.02 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2414234180 ns/op	1701880336 B/op	34856487 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1579045361 ns/op	1180310760 B/op	21315171 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1793763806 ns/op	1353791741 B/op	24400398 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   2994708 ns/op	  30.96 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1842805 ns/op	  30.52 MB/s	 1632960 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    112736 ns/op	  29.91 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5075611 ns/op	  30.88 MB/s	 5848784 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      6861 ns/op	  28.42 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2876417 ns/op	  32.23 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1775875 ns/op	  31.68 MB/s	 1633013 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    107306 ns/op	  31.42 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5038667 ns/op	  31.10 MB/s	 5848789 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      8944 ns/op	  21.80 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2894111 ns/op	  32.04 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1784514 ns/op	  31.52 MB/s	 1652176 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    109986 ns/op	  30.66 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5073194 ns/op	  30.89 MB/s	 5848757 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      6472 ns/op	  30.13 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2441771042 ns/op	1701880501 B/op	34856489 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1625347695 ns/op	1180312485 B/op	21315172 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1811790528 ns/op	1353791800 B/op	24400397 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   2964361 ns/op	  31.28 MB/s	 2590677 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1884972 ns/op	  29.84 MB/s	 1632965 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    110958 ns/op	  30.39 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5068139 ns/op	  30.92 MB/s	 5848741 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      6986 ns/op	  27.91 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2879167 ns/op	  32.20 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1859611 ns/op	  30.25 MB/s	 1632960 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    112542 ns/op	  29.96 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5147681 ns/op	  30.44 MB/s	 5848746 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      6819 ns/op	  28.60 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3029055 ns/op	  30.61 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1864764 ns/op	  30.17 MB/s	 1652181 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    113930 ns/op	  29.60 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5161944 ns/op	  30.36 MB/s	 5848757 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7153 ns/op	  27.26 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2471234028 ns/op	1701880757 B/op	34856492 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1620706583 ns/op	1180310797 B/op	21315170 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1791914694 ns/op	1353791944 B/op	24400399 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   2970847 ns/op	  31.21 MB/s	 2590634 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1826431 ns/op	  30.80 MB/s	 1632965 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    107958 ns/op	  31.23 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5046056 ns/op	  31.06 MB/s	 5848757 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7778 ns/op	  25.07 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2906583 ns/op	  31.90 MB/s	 2590634 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1792306 ns/op	  31.38 MB/s	 1632970 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    113208 ns/op	  29.79 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5198653 ns/op	  30.15 MB/s	 5848757 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      7153 ns/op	  27.26 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3046167 ns/op	  30.44 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1828736 ns/op	  30.76 MB/s	 1652181 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    116153 ns/op	  29.03 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5122264 ns/op	  30.60 MB/s	 5848746 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      8153 ns/op	  23.92 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2459591514 ns/op	1701880554 B/op	34856489 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1669302278 ns/op	1180310888 B/op	21315172 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1908239305 ns/op	1353792354 B/op	24400401 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3104222 ns/op	  29.87 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1923403 ns/op	  29.25 MB/s	 1632970 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    112986 ns/op	  29.84 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5251597 ns/op	  29.84 MB/s	 5848773 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7681 ns/op	  25.39 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3062250 ns/op	  30.28 MB/s	 2590677 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1920014 ns/op	  29.30 MB/s	 1632970 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    112389 ns/op	  30.00 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5259528 ns/op	  29.80 MB/s	 5848805 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      9278 ns/op	  21.02 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3138222 ns/op	  29.54 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1880847 ns/op	  29.91 MB/s	 1652186 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    111417 ns/op	  30.26 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5317514 ns/op	  29.47 MB/s	 5848752 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7070 ns/op	  27.58 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2510482305 ns/op	1701880357 B/op	34856488 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	2371004472 ns/op	1180310909 B/op	21315173 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1911692542 ns/op	1353791714 B/op	24400397 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   4401097 ns/op	  21.07 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   2152000 ns/op	  26.14 MB/s	 1632976 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    115389 ns/op	  29.22 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5402778 ns/op	  29.01 MB/s	 5848773 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      6736 ns/op	  28.95 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3000514 ns/op	  30.90 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1909083 ns/op	  29.46 MB/s	 1632965 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    109042 ns/op	  30.92 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5157722 ns/op	  30.38 MB/s	 5848757 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      7361 ns/op	  26.49 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2998472 ns/op	  30.92 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1930292 ns/op	  29.14 MB/s	 1652176 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    108625 ns/op	  31.04 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5233167 ns/op	  29.95 MB/s	 5848752 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      6833 ns/op	  28.54 MB/s	    6904 B/op	     155 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2426647500 ns/op	1701880330 B/op	34856488 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1602341000 ns/op	1180310701 B/op	21315170 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1813124014 ns/op	1353791656 B/op	24400397 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3104819 ns/op	  29.86 MB/s	 2590656 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1873819 ns/op	  30.02 MB/s	 1632965 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    117167 ns/op	  28.78 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   4976930 ns/op	  31.49 MB/s	 5848762 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7208 ns/op	  27.05 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2926083 ns/op	  31.69 MB/s	 2590645 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1819389 ns/op	  30.92 MB/s	 1632960 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    117889 ns/op	  28.60 MB/s	  142016 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5137972 ns/op	  30.50 MB/s	 5848741 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      6972 ns/op	  27.97 MB/s	    6904 B/op	     155 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2922736 ns/op	  31.72 MB/s	 2590640 B/op	   66051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1851750 ns/op	  30.38 MB/s	 1652186 B/op	   39950 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    109014 ns/op	  30.93 MB/s	  145824 B/op	    3112 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5150694 ns/op	  30.43 MB/s	 5848746 B/op	  130051 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7139 ns/op	  27.31 MB/s	    6904 B/op	     155 allocs/op
+PASS
+# raw bench-new.txt
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2405482986 ns/op	1702211802 B/op	34858769 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1580937139 ns/op	1180645573 B/op	21317485 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1797247361 ns/op	1354183186 B/op	24403115 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3154514 ns/op	  29.39 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1857389 ns/op	  30.28 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    120111 ns/op	  28.07 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5208722 ns/op	  30.09 MB/s	 5849077 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      6847 ns/op	  28.48 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2948819 ns/op	  31.44 MB/s	 2590938 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1881556 ns/op	  29.90 MB/s	 1633248 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    114486 ns/op	  29.45 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5184139 ns/op	  30.23 MB/s	 5849066 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      7014 ns/op	  27.80 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2985195 ns/op	  31.06 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1897569 ns/op	  29.64 MB/s	 1652474 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    110667 ns/op	  30.47 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5150847 ns/op	  30.43 MB/s	 5849040 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      8111 ns/op	  24.04 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2524715931 ns/op	1702208474 B/op	34858766 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	3401247056 ns/op	1180643933 B/op	21317485 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1808743889 ns/op	1354183592 B/op	24403118 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3051875 ns/op	  30.38 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1818208 ns/op	  30.94 MB/s	 1633248 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    121250 ns/op	  27.81 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5246931 ns/op	  29.87 MB/s	 5849056 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7111 ns/op	  27.42 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3003195 ns/op	  30.87 MB/s	 2590970 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1945292 ns/op	  28.92 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    107278 ns/op	  31.43 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5180319 ns/op	  30.25 MB/s	 5849088 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      6944 ns/op	  28.08 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3032139 ns/op	  30.58 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1886403 ns/op	  29.82 MB/s	 1652469 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    115861 ns/op	  29.10 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5219472 ns/op	  30.03 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      8389 ns/op	  23.24 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2433495070 ns/op	1702208325 B/op	34858766 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1607374403 ns/op	1180643538 B/op	21317482 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1761593333 ns/op	1354183042 B/op	24403114 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3118695 ns/op	  29.73 MB/s	 2590933 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1889264 ns/op	  29.77 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    111208 ns/op	  30.32 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5226500 ns/op	  29.99 MB/s	 5849029 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7111 ns/op	  27.42 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2998847 ns/op	  30.92 MB/s	 2590933 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1844514 ns/op	  30.50 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    113167 ns/op	  29.80 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5170847 ns/op	  30.31 MB/s	 5849072 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      7319 ns/op	  26.64 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2980736 ns/op	  31.11 MB/s	 2590970 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1884333 ns/op	  29.85 MB/s	 1652474 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    111875 ns/op	  30.14 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5102653 ns/op	  30.71 MB/s	 5849040 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7111 ns/op	  27.42 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2454880847 ns/op	1702208432 B/op	34858766 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1600822611 ns/op	1180644093 B/op	21317484 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1763557486 ns/op	1354183176 B/op	24403115 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   2994389 ns/op	  30.96 MB/s	 2590970 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1817778 ns/op	  30.94 MB/s	 1633258 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    111500 ns/op	  30.24 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5076264 ns/op	  30.87 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7000 ns/op	  27.86 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2907722 ns/op	  31.89 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1799875 ns/op	  31.25 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    113653 ns/op	  29.67 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5255639 ns/op	  29.82 MB/s	 5849088 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      6972 ns/op	  27.97 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2979736 ns/op	  31.12 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1885250 ns/op	  29.84 MB/s	 1652469 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    115347 ns/op	  29.23 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5198014 ns/op	  30.15 MB/s	 5849040 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7111 ns/op	  27.42 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2426435944 ns/op	1702208405 B/op	34858766 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1597997611 ns/op	1180643666 B/op	21317483 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1819468569 ns/op	1354183106 B/op	24403115 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3148694 ns/op	  29.45 MB/s	 2590965 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1948208 ns/op	  28.87 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    112292 ns/op	  30.03 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5425486 ns/op	  28.89 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7195 ns/op	  27.10 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3048681 ns/op	  30.41 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1927333 ns/op	  29.19 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    117958 ns/op	  28.59 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5248208 ns/op	  29.86 MB/s	 5849045 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      8292 ns/op	  23.52 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3087458 ns/op	  30.03 MB/s	 2590933 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1909250 ns/op	  29.46 MB/s	 1652474 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    117278 ns/op	  28.75 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5302833 ns/op	  29.55 MB/s	 5849045 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      8694 ns/op	  22.43 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2426276569 ns/op	1702208288 B/op	34858765 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1587739458 ns/op	1180643682 B/op	21317483 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1791756945 ns/op	1354183357 B/op	24403117 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3074792 ns/op	  30.15 MB/s	 2591002 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1895667 ns/op	  29.67 MB/s	 1633258 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    115764 ns/op	  29.13 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5340139 ns/op	  29.35 MB/s	 5849040 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7292 ns/op	  26.74 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2983042 ns/op	  31.08 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1902139 ns/op	  29.57 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    112639 ns/op	  29.94 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5177639 ns/op	  30.27 MB/s	 5849077 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      7375 ns/op	  26.44 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3039736 ns/op	  30.50 MB/s	 2590933 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1826306 ns/op	  30.80 MB/s	 1652469 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    112708 ns/op	  29.92 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5225305 ns/op	  29.99 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7264 ns/op	  26.85 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2436467333 ns/op	1702208314 B/op	34858765 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1616616611 ns/op	1180643608 B/op	21317482 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1789965486 ns/op	1354183128 B/op	24403114 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   2968764 ns/op	  31.23 MB/s	 2590944 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1827805 ns/op	  30.78 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    115472 ns/op	  29.20 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5098680 ns/op	  30.74 MB/s	 5849082 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      8111 ns/op	  24.04 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2958347 ns/op	  31.34 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1847250 ns/op	  30.45 MB/s	 1633290 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    127597 ns/op	  26.43 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5091597 ns/op	  30.78 MB/s	 5849045 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      9431 ns/op	  20.68 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3140125 ns/op	  29.53 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1890014 ns/op	  29.76 MB/s	 1652474 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    110472 ns/op	  30.52 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5132986 ns/op	  30.53 MB/s	 5849114 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      8819 ns/op	  22.11 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2461761917 ns/op	1702211989 B/op	34858770 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1623356083 ns/op	1180643666 B/op	21317482 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1835226208 ns/op	1354183096 B/op	24403114 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3084389 ns/op	  30.06 MB/s	 2590933 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1870806 ns/op	  30.07 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    119375 ns/op	  28.25 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5510945 ns/op	  28.44 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	     11361 ns/op	  17.16 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3142500 ns/op	  29.50 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1970028 ns/op	  28.55 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    125389 ns/op	  26.89 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5342097 ns/op	  29.34 MB/s	 5849040 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      7903 ns/op	  24.68 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2994639 ns/op	  30.96 MB/s	 2590965 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1939542 ns/op	  29.00 MB/s	 1652474 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    115583 ns/op	  29.17 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5253903 ns/op	  29.83 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      6958 ns/op	  28.02 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2445591778 ns/op	1702212032 B/op	34858770 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1631714903 ns/op	1180643725 B/op	21317483 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1826441569 ns/op	1354183165 B/op	24403115 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3044500 ns/op	  30.45 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1987153 ns/op	  28.31 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    120764 ns/op	  27.92 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5231028 ns/op	  29.96 MB/s	 5849050 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7486 ns/op	  26.05 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   3083681 ns/op	  30.07 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1890320 ns/op	  29.76 MB/s	 1633248 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    114764 ns/op	  29.38 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5414958 ns/op	  28.94 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      8417 ns/op	  23.17 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   3035153 ns/op	  30.55 MB/s	 2590922 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1926278 ns/op	  29.20 MB/s	 1652474 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    112097 ns/op	  30.08 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5370069 ns/op	  29.18 MB/s	 5849050 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7208 ns/op	  27.05 MB/s	    7192 B/op	     157 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLDecodeCorpus/r4-12    	       3	2398819194 ns/op	1702210040 B/op	34858767 allocs/op
+BenchmarkXMLDecodeCorpus/r4b-12   	       3	1586352764 ns/op	1180643794 B/op	21317484 allocs/op
+BenchmarkXMLDecodeCorpus/r5-12    	       3	1782104792 ns/op	1354183096 B/op	24403114 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/backbones-12         	       3	   3101417 ns/op	  29.90 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/bundle-12            	       3	   1863236 ns/op	  30.19 MB/s	 1633253 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/deep_nesting-12      	       3	    109264 ns/op	  30.86 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/long_arrays-12       	       3	   5146500 ns/op	  30.45 MB/s	 5849034 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4/small-12             	       3	      7069 ns/op	  27.58 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/backbones-12        	       3	   2991583 ns/op	  30.99 MB/s	 2590938 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/bundle-12           	       3	   1867611 ns/op	  30.12 MB/s	 1633248 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/deep_nesting-12     	       3	    111611 ns/op	  30.21 MB/s	  143968 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/long_arrays-12      	       3	   5033403 ns/op	  31.14 MB/s	 5849077 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r4b/small-12            	       3	      8375 ns/op	  23.28 MB/s	    7192 B/op	     157 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/backbones-12         	       3	   2876403 ns/op	  32.23 MB/s	 2590928 B/op	   66053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/bundle-12            	       3	   1815097 ns/op	  30.99 MB/s	 1652469 B/op	   39952 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/deep_nesting-12      	       3	    112514 ns/op	  29.97 MB/s	  147776 B/op	    3116 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/long_arrays-12       	       3	   5228972 ns/op	  29.97 MB/s	 5849045 B/op	  130053 allocs/op
+BenchmarkXMLDecodeSynthetic/r5/small-12             	       3	      7264 ns/op	  26.84 MB/s	    7192 B/op	     157 allocs/op
+PASS
+# raw bench-new-report.txt
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLReportCorpus/r4-12    	       3	2484205000 ns/op	1706017250 B/op	34888561 allocs/op
+BenchmarkXMLReportCorpus/r4b-12   	       3	1638807653 ns/op	1184474760 B/op	21346635 allocs/op
+BenchmarkXMLReportCorpus/r5-12    	       3	1826910847 ns/op	1358735314 B/op	24437294 allocs/op
+BenchmarkXMLReportSynthetic/r4/backbones-12         	       3	   3274583 ns/op	  28.31 MB/s	 2593077 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4/bundle-12            	       3	   1992569 ns/op	  28.23 MB/s	 1635589 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4/deep_nesting-12      	       3	    119320 ns/op	  28.26 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4/long_arrays-12       	       3	   5547820 ns/op	  28.25 MB/s	 5850074 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4/small-12             	       3	      7181 ns/op	  27.16 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r4b/backbones-12        	       3	   3243847 ns/op	  28.58 MB/s	 2592997 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4b/bundle-12           	       3	   1973583 ns/op	  28.50 MB/s	 1635589 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4b/deep_nesting-12     	       3	    122125 ns/op	  27.61 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4b/long_arrays-12      	       3	   5542111 ns/op	  28.28 MB/s	 5850160 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4b/small-12            	       3	     10125 ns/op	  19.26 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r5/backbones-12         	       3	   3187972 ns/op	  29.08 MB/s	 2593002 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r5/bundle-12            	       3	   2008958 ns/op	  28.00 MB/s	 1654805 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r5/deep_nesting-12      	       3	    133583 ns/op	  25.24 MB/s	  173232 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r5/long_arrays-12       	       3	   5421320 ns/op	  28.91 MB/s	 5850128 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r5/small-12             	       3	     11861 ns/op	  16.44 MB/s	    8232 B/op	     167 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLReportCorpus/r4-12    	       3	2491707139 ns/op	1706017064 B/op	34888560 allocs/op
+BenchmarkXMLReportCorpus/r4b-12   	       3	1652060611 ns/op	1184474946 B/op	21346636 allocs/op
+BenchmarkXMLReportCorpus/r5-12    	       3	1852045444 ns/op	1358735437 B/op	24437295 allocs/op
+BenchmarkXMLReportSynthetic/r4/backbones-12         	       3	   3305542 ns/op	  28.05 MB/s	 2593029 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4/bundle-12            	       3	   1986639 ns/op	  28.31 MB/s	 1635584 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4/deep_nesting-12      	       3	    137931 ns/op	  24.45 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4/long_arrays-12       	       3	   5547250 ns/op	  28.25 MB/s	 5850074 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4/small-12             	       3	      7944 ns/op	  24.55 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r4b/backbones-12        	       3	   3211375 ns/op	  28.87 MB/s	 2592992 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4b/bundle-12           	       3	   1972347 ns/op	  28.52 MB/s	 1635584 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4b/deep_nesting-12     	       3	    125445 ns/op	  26.88 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4b/long_arrays-12      	       3	   5447222 ns/op	  28.77 MB/s	 5850112 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4b/small-12            	       3	      7681 ns/op	  25.39 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r5/backbones-12         	       3	   3100931 ns/op	  29.90 MB/s	 2592992 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r5/bundle-12            	       3	   2020208 ns/op	  27.84 MB/s	 1654848 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r5/deep_nesting-12      	       3	    119958 ns/op	  28.11 MB/s	  173232 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r5/long_arrays-12       	       3	   5406931 ns/op	  28.98 MB/s	 5850085 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r5/small-12             	       3	      7486 ns/op	  26.05 MB/s	    8232 B/op	     167 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLReportCorpus/r4-12    	       3	2482365972 ns/op	1706016914 B/op	34888560 allocs/op
+BenchmarkXMLReportCorpus/r4b-12   	       3	1632356917 ns/op	1184476469 B/op	21346637 allocs/op
+BenchmarkXMLReportCorpus/r5-12    	       3	1821343097 ns/op	1358735384 B/op	24437294 allocs/op
+BenchmarkXMLReportSynthetic/r4/backbones-12         	       3	   3107125 ns/op	  29.84 MB/s	 2592997 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4/bundle-12            	       3	   1909000 ns/op	  29.47 MB/s	 1635637 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4/deep_nesting-12      	       3	    122986 ns/op	  27.42 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4/long_arrays-12       	       3	   5305097 ns/op	  29.54 MB/s	 5850085 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4/small-12             	       3	      7542 ns/op	  25.86 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r4b/backbones-12        	       3	   3054597 ns/op	  30.35 MB/s	 2593002 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4b/bundle-12           	       3	   1900486 ns/op	  29.60 MB/s	 1635642 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4b/deep_nesting-12     	       3	    115347 ns/op	  29.23 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4b/long_arrays-12      	       3	   5317069 ns/op	  29.47 MB/s	 5850122 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4b/small-12            	       3	      9097 ns/op	  21.44 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r5/backbones-12         	       3	   3002764 ns/op	  30.88 MB/s	 2592997 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r5/bundle-12            	       3	   1930792 ns/op	  29.13 MB/s	 1654816 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r5/deep_nesting-12      	       3	    120930 ns/op	  27.88 MB/s	  173232 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r5/long_arrays-12       	       3	   5306500 ns/op	  29.53 MB/s	 5850074 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r5/small-12             	       3	      7500 ns/op	  26.00 MB/s	    8232 B/op	     167 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLReportCorpus/r4-12    	       3	2461102611 ns/op	1706017133 B/op	34888561 allocs/op
+BenchmarkXMLReportCorpus/r4b-12   	       3	1623179097 ns/op	1184474797 B/op	21346636 allocs/op
+BenchmarkXMLReportCorpus/r5-12    	       3	1836473792 ns/op	1358735725 B/op	24437297 allocs/op
+BenchmarkXMLReportSynthetic/r4/backbones-12         	       3	   3123056 ns/op	  29.69 MB/s	 2593002 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4/bundle-12            	       3	   1923792 ns/op	  29.24 MB/s	 1635594 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4/deep_nesting-12      	       3	    119806 ns/op	  28.15 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4/long_arrays-12       	       3	   5282722 ns/op	  29.67 MB/s	 5850117 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4/small-12             	       3	      7819 ns/op	  24.94 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r4b/backbones-12        	       3	   3144250 ns/op	  29.49 MB/s	 2593045 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4b/bundle-12           	       3	   1989055 ns/op	  28.28 MB/s	 1635589 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4b/deep_nesting-12     	       3	    119556 ns/op	  28.20 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4b/long_arrays-12      	       3	   5528528 ns/op	  28.35 MB/s	 5850080 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4b/small-12            	       3	      7222 ns/op	  27.00 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r5/backbones-12         	       3	   3119181 ns/op	  29.72 MB/s	 2592997 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r5/bundle-12            	       3	   1884431 ns/op	  29.85 MB/s	 1654805 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r5/deep_nesting-12      	       3	    119625 ns/op	  28.19 MB/s	  173232 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r5/long_arrays-12       	       3	   5436222 ns/op	  28.83 MB/s	 5850122 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r5/small-12             	       3	      8069 ns/op	  24.17 MB/s	    8232 B/op	     167 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/gofhir/models/conformance
+cpu: Apple M4 Pro
+BenchmarkXMLReportCorpus/r4-12    	       3	2461540139 ns/op	1706016962 B/op	34888560 allocs/op
+BenchmarkXMLReportCorpus/r4b-12   	       3	1626039972 ns/op	1184474872 B/op	21346635 allocs/op
+BenchmarkXMLReportCorpus/r5-12    	       3	1820544070 ns/op	1358735416 B/op	24437295 allocs/op
+BenchmarkXMLReportSynthetic/r4/backbones-12         	       3	   3222736 ns/op	  28.77 MB/s	 2592992 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4/bundle-12            	       3	   1994125 ns/op	  28.21 MB/s	 1635584 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4/deep_nesting-12      	       3	    129167 ns/op	  26.11 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4/long_arrays-12       	       3	   5408945 ns/op	  28.97 MB/s	 5850154 B/op	  130063 allocs/op
+BenchmarkXMLReportSynthetic/r4/small-12             	       3	      7764 ns/op	  25.12 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r4b/backbones-12        	       3	   3045708 ns/op	  30.44 MB/s	 2592992 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r4b/bundle-12           	       3	   1924042 ns/op	  29.24 MB/s	 1635589 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r4b/deep_nesting-12     	       3	    119903 ns/op	  28.12 MB/s	  169424 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r4b/long_arrays-12      	       3	   5190820 ns/op	  30.19 MB/s	 5850154 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r4b/small-12            	       3	      8972 ns/op	  21.73 MB/s	    8232 B/op	     167 allocs/op
+BenchmarkXMLReportSynthetic/r5/backbones-12         	       3	   3228945 ns/op	  28.71 MB/s	 2592992 B/op	   66069 allocs/op
+BenchmarkXMLReportSynthetic/r5/bundle-12            	       3	   1890222 ns/op	  29.76 MB/s	 1654800 B/op	   39971 allocs/op
+BenchmarkXMLReportSynthetic/r5/deep_nesting-12      	       3	    117528 ns/op	  28.69 MB/s	  173232 B/op	    3307 allocs/op
+BenchmarkXMLReportSynthetic/r5/long_arrays-12       	       3	   5331639 ns/op	  29.39 MB/s	 5850149 B/op	  130062 allocs/op
+BenchmarkXMLReportSynthetic/r5/small-12             	       3	      7667 ns/op	  25.43 MB/s	    8232 B/op	     167 allocs/op
+PASS

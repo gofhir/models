@@ -169,11 +169,24 @@ func (r *VisionPrescription) GetModifierExtensionByURL(url string) *Extension {
 }
 
 // MarshalXML serializes VisionPrescription to FHIR-conformant XML.
+//
+// Called by encoding/xml, or by MarshalResourceXML, the element is the root of a
+// document, so it is written in the FHIR namespace; a document that is read back
+// has to be in it. Inside another resource the parent has declared the namespace,
+// and marshalXML is what writes it.
 func (r VisionPrescription) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "VisionPrescription"
-		start.Name.Space = fhirNamespace
 	}
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
+	}
+	return r.marshalXML(e, start)
+}
+
+// marshalXML writes VisionPrescription as the element start names.
+func (r VisionPrescription) marshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
@@ -182,7 +195,7 @@ func (r VisionPrescription) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 		return err
 	}
 	if r.Meta != nil {
-		if err := r.Meta.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "meta"}}); err != nil {
+		if err := r.Meta.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "meta"}}); err != nil {
 			return err
 		}
 	}
@@ -193,7 +206,7 @@ func (r VisionPrescription) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 		return err
 	}
 	if r.Text != nil {
-		if err := r.Text.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
+		if err := r.Text.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
 			return err
 		}
 	}
@@ -205,17 +218,17 @@ func (r VisionPrescription) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 		}
 	}
 	for _, item := range r.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.Identifier {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "identifier"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "identifier"}}); err != nil {
 			return err
 		}
 	}
@@ -226,12 +239,12 @@ func (r VisionPrescription) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 		return err
 	}
 	if r.Patient != nil {
-		if err := r.Patient.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "patient"}}); err != nil {
+		if err := r.Patient.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "patient"}}); err != nil {
 			return err
 		}
 	}
 	if r.Encounter != nil {
-		if err := r.Encounter.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "encounter"}}); err != nil {
+		if err := r.Encounter.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "encounter"}}); err != nil {
 			return err
 		}
 	}
@@ -239,12 +252,12 @@ func (r VisionPrescription) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 		return err
 	}
 	if r.Prescriber != nil {
-		if err := r.Prescriber.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "prescriber"}}); err != nil {
+		if err := r.Prescriber.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "prescriber"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.LensSpecification {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "lensSpecification"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "lensSpecification"}}); err != nil {
 			return err
 		}
 	}
@@ -253,7 +266,23 @@ func (r VisionPrescription) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 }
 
 // UnmarshalXML deserializes VisionPrescription from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *VisionPrescription) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads VisionPrescription from the element the caller has just pushed on rd.
+func (r *VisionPrescription) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	if err := rd.attrs(d, start); err != nil {
+		return err
+	}
+
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -261,117 +290,139 @@ func (r *VisionPrescription) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "id":
-				v, _, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 0, true)
+				v, _, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Id = v
 			case "meta":
+				rd.kid(d, 1, true)
 				var v Meta
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Meta = &v
 			case "implicitRules":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 2, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.ImplicitRules = v
 				r.ImplicitRulesExt = ext
 			case "language":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 3, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Language = v
 				r.LanguageExt = ext
 			case "text":
+				rd.kid(d, 4, true)
 				var v Narrative
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Text = &v
 			case "contained":
-				res, err := xmlDecodeContainedResource(d, t)
+				rd.kid(d, 5, false)
+				res, err := xmlDecodeWrappedResource(d, t, rd)
 				if err != nil {
 					return err
 				}
-				if res != nil {
-					r.Contained = append(r.Contained, res)
-				}
+				r.Contained = append(r.Contained, res)
 			case "extension":
+				rd.kid(d, 6, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 7, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "identifier":
+				rd.kid(d, 8, false)
 				var v Identifier
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Identifier = append(r.Identifier, v)
 			case "status":
-				v, ext, err := xmlDecodePrimitiveCode[FinancialResourceStatusCodes](d, t)
+				rd.kid(d, 9, true)
+				v, ext, err := xmlDecodePrimitiveCode[FinancialResourceStatusCodes](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Status = v
 				r.StatusExt = ext
 			case "created":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 10, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Created = v
 				r.CreatedExt = ext
 			case "patient":
+				rd.kid(d, 11, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Patient = &v
 			case "encounter":
+				rd.kid(d, 12, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Encounter = &v
 			case "dateWritten":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 13, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.DateWritten = v
 				r.DateWrittenExt = ext
 			case "prescriber":
+				rd.kid(d, 14, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Prescriber = &v
 			case "lensSpecification":
+				rd.kid(d, 15, false)
 				var v VisionPrescriptionLensSpecification
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.LensSpecification = append(r.LensSpecification, v)
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -462,29 +513,48 @@ func (r *VisionPrescriptionLensSpecification) GetModifierExtensionByURL(url stri
 }
 
 // MarshalXML serializes VisionPrescriptionLensSpecification to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b VisionPrescriptionLensSpecification) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "VisionPrescription.lensSpecification"
 	}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes VisionPrescriptionLensSpecification as the element start names.
+func (b VisionPrescriptionLensSpecification) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "VisionPrescription.lensSpecification"
+	}
+	var attrs xmlAttrWriter
+	attrs.add("id", b.Id)
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
 
 	for _, item := range b.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
 	if b.Product != nil {
-		if err := b.Product.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "product"}}); err != nil {
+		if err := b.Product.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "product"}}); err != nil {
 			return err
 		}
 	}
@@ -501,7 +571,7 @@ func (b VisionPrescriptionLensSpecification) MarshalXML(e *xml.Encoder, start xm
 		return err
 	}
 	for _, item := range b.Prism {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "prism"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "prism"}}); err != nil {
 			return err
 		}
 	}
@@ -518,7 +588,7 @@ func (b VisionPrescriptionLensSpecification) MarshalXML(e *xml.Encoder, start xm
 		return err
 	}
 	if b.Duration != nil {
-		if err := b.Duration.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "duration"}}); err != nil {
+		if err := b.Duration.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "duration"}}); err != nil {
 			return err
 		}
 	}
@@ -529,7 +599,7 @@ func (b VisionPrescriptionLensSpecification) MarshalXML(e *xml.Encoder, start xm
 		return err
 	}
 	for _, item := range b.Note {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "note"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "note"}}); err != nil {
 			return err
 		}
 	}
@@ -538,11 +608,30 @@ func (b VisionPrescriptionLensSpecification) MarshalXML(e *xml.Encoder, start xm
 }
 
 // UnmarshalXML deserializes VisionPrescriptionLensSpecification from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *VisionPrescriptionLensSpecification) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads VisionPrescriptionLensSpecification from the element the caller has just pushed on rd.
+func (r *VisionPrescriptionLensSpecification) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+			case "id":
+				v := a.Value
+				r.Id = &v
+				continue
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
 		}
 	}
 
@@ -553,120 +642,144 @@ func (r *VisionPrescriptionLensSpecification) UnmarshalXML(d *xml.Decoder, start
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "extension":
+				rd.kid(d, 1, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 2, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "product":
+				rd.kid(d, 3, true)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Product = &v
 			case "eye":
-				v, ext, err := xmlDecodePrimitiveCode[VisionEyes](d, t)
+				rd.kid(d, 4, true)
+				v, ext, err := xmlDecodePrimitiveCode[VisionEyes](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Eye = v
 				r.EyeExt = ext
 			case "sphere":
-				v, ext, err := xmlDecodePrimitiveDecimal(d, t)
+				rd.kid(d, 5, true)
+				v, ext, err := xmlDecodePrimitiveDecimal(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Sphere = v
 				r.SphereExt = ext
 			case "cylinder":
-				v, ext, err := xmlDecodePrimitiveDecimal(d, t)
+				rd.kid(d, 6, true)
+				v, ext, err := xmlDecodePrimitiveDecimal(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Cylinder = v
 				r.CylinderExt = ext
 			case "axis":
-				v, ext, err := xmlDecodePrimitiveInt(d, t)
+				rd.kid(d, 7, true)
+				v, ext, err := xmlDecodePrimitiveInt(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Axis = v
 				r.AxisExt = ext
 			case "prism":
+				rd.kid(d, 8, false)
 				var v VisionPrescriptionLensSpecificationPrism
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Prism = append(r.Prism, v)
 			case "add":
-				v, ext, err := xmlDecodePrimitiveDecimal(d, t)
+				rd.kid(d, 9, true)
+				v, ext, err := xmlDecodePrimitiveDecimal(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Add = v
 				r.AddExt = ext
 			case "power":
-				v, ext, err := xmlDecodePrimitiveDecimal(d, t)
+				rd.kid(d, 10, true)
+				v, ext, err := xmlDecodePrimitiveDecimal(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Power = v
 				r.PowerExt = ext
 			case "backCurve":
-				v, ext, err := xmlDecodePrimitiveDecimal(d, t)
+				rd.kid(d, 11, true)
+				v, ext, err := xmlDecodePrimitiveDecimal(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.BackCurve = v
 				r.BackCurveExt = ext
 			case "diameter":
-				v, ext, err := xmlDecodePrimitiveDecimal(d, t)
+				rd.kid(d, 12, true)
+				v, ext, err := xmlDecodePrimitiveDecimal(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Diameter = v
 				r.DiameterExt = ext
 			case "duration":
+				rd.kid(d, 13, true)
 				var v Quantity
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Duration = &v
 			case "color":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 14, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Color = v
 				r.ColorExt = ext
 			case "brand":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 15, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Brand = v
 				r.BrandExt = ext
 			case "note":
+				rd.kid(d, 16, false)
 				var v Annotation
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Note = append(r.Note, v)
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -717,24 +830,43 @@ func (r *VisionPrescriptionLensSpecificationPrism) GetModifierExtensionByURL(url
 }
 
 // MarshalXML serializes VisionPrescriptionLensSpecificationPrism to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b VisionPrescriptionLensSpecificationPrism) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "VisionPrescription.lensSpecification.prism"
 	}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes VisionPrescriptionLensSpecificationPrism as the element start names.
+func (b VisionPrescriptionLensSpecificationPrism) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "VisionPrescription.lensSpecification.prism"
+	}
+	var attrs xmlAttrWriter
+	attrs.add("id", b.Id)
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
 
 	for _, item := range b.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
@@ -749,11 +881,30 @@ func (b VisionPrescriptionLensSpecificationPrism) MarshalXML(e *xml.Encoder, sta
 }
 
 // UnmarshalXML deserializes VisionPrescriptionLensSpecificationPrism from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *VisionPrescriptionLensSpecificationPrism) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads VisionPrescriptionLensSpecificationPrism from the element the caller has just pushed on rd.
+func (r *VisionPrescriptionLensSpecificationPrism) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+			case "id":
+				v := a.Value
+				r.Id = &v
+				continue
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
 		}
 	}
 
@@ -764,40 +915,52 @@ func (r *VisionPrescriptionLensSpecificationPrism) UnmarshalXML(d *xml.Decoder, 
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "extension":
+				rd.kid(d, 1, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 2, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "amount":
-				v, ext, err := xmlDecodePrimitiveDecimal(d, t)
+				rd.kid(d, 3, true)
+				v, ext, err := xmlDecodePrimitiveDecimal(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Amount = v
 				r.AmountExt = ext
 			case "base":
-				v, ext, err := xmlDecodePrimitiveCode[VisionBase](d, t)
+				rd.kid(d, 4, true)
+				v, ext, err := xmlDecodePrimitiveCode[VisionBase](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Base = v
 				r.BaseExt = ext
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }

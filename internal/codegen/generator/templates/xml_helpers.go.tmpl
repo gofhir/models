@@ -8,8 +8,10 @@ package {{.PackageName}}
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,6 +23,28 @@ const fhirNamespace = "http://hl7.org/fhir"
 // supplied when the caller's markup omits it, rather than emitting a div that no
 // conformant reader will accept.
 const xhtmlNamespace = "http://www.w3.org/1999/xhtml"
+
+// xsiNamespace is the XMLSchema-instance namespace, which a FHIR resource must not
+// declare or use (xml.html §2.6.1.1).
+const xsiNamespace = "http://www.w3.org/2001/XMLSchema-instance"
+
+// What the StructureDefinitions say about how an element is written, read when the
+// code was generated and not decided here:
+//
+//   - xmlValueAttr is the attribute that carries the value of a primitive: the
+//     element of a primitive type written as an attribute (representation xmlAttr)
+//     that Element does not have.
+//   - xmlIDAttr is the attribute of Element, which every primitive and complex
+//     element inherits.
+//   - xmlExtensionChild is the only child element of a primitive: the element of
+//     Element that is not an attribute.
+//   - xmlXHTMLRoot is the element whose type is the primitive xhtml (Narrative.div).
+const (
+	xmlValueAttr      = {{printf "%q" .XMLValueAttr}}
+	xmlIDAttr         = {{printf "%q" .XMLIDAttr}}
+	xmlExtensionChild = {{printf "%q" .XMLExtensionChild}}
+	xmlXHTMLRoot      = {{printf "%q" .XMLXHTMLRoot}}
+)
 
 // xmlNamespaceURI and xmlnsNamespaceURI are fixed by Namespaces in XML §3, not by
 // FHIR: the first is bound to the xml prefix without being declared, the second to
@@ -516,12 +540,15 @@ func xmlEncodePrimitiveString(e *xml.Encoder, name string, value *string, ext *E
 		return nil
 	}
 	start := xml.StartElement{Name: xml.Name{Local: name}}
-	if value != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "value"}, Value: *value})
+	var attrs xmlAttrWriter
+	attrs.add(xmlValueAttr, value)
+	if ext != nil {
+		attrs.add(xmlIDAttr, ext.Id)
 	}
-	if ext != nil && ext.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *ext.Id})
+	if attrs.err != nil {
+		return attrs.err
 	}
+	start.Attr = attrs.list
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
@@ -866,11 +893,13 @@ func xmlEncodePrimitiveCodeArray[T ~string](e *xml.Encoder, name string, values 
 // xmlEncodeExtensionChildren encodes the children of an Element (extensions)
 // as child XML elements within the current element.
 func xmlEncodeExtensionChildren(e *xml.Encoder, elem *Element) error {
-	for i := range elem.Extension {
-		if err := elem.Extension[i].MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+{{- if .XMLExtensionField}}
+	for i := range elem.{{.XMLExtensionField}} {
+		if err := elem.{{.XMLExtensionField}}[i].marshalXML(e, xml.StartElement{Name: xml.Name{Local: xmlExtensionChild}}); err != nil {
 			return err
 		}
 	}
+{{- end}}
 	return nil
 }
 
@@ -903,15 +932,33 @@ func xmlEncodeWrappedResource(e *xml.Encoder, wrapper string, resource Resource)
 // xmlEncodeInlineResource encodes a resource directly using its type name
 // as the element name, without a FHIR namespace (for contained/Bundle.entry).
 func xmlEncodeInlineResource(e *xml.Encoder, resource Resource) error {
-	type xmlMarshaler interface {
-		MarshalXML(*xml.Encoder, xml.StartElement) error
+	inner := xml.StartElement{Name: xml.Name{Local: resource.GetResourceType()}}
+	// The generated resources write themselves without a namespace of their own
+	// here: the element that holds them has declared it. Only the exact types this
+	// package generates take that way: a type of the caller that embeds one would
+	// inherit the private method, and would be written by it, ignoring the
+	// MarshalXML it defines.
+	if handled, err := xmlMarshalGenerated(e, resource, inner); handled {
+		return err
 	}
-	m, ok := resource.(xmlMarshaler)
+	m, ok := resource.(interface {
+		MarshalXML(*xml.Encoder, xml.StartElement) error
+	})
 	if !ok {
 		return fmt.Errorf("resource %s does not implement MarshalXML", resource.GetResourceType())
 	}
-	inner := xml.StartElement{Name: xml.Name{Local: resource.GetResourceType()}}
 	return m.MarshalXML(e, inner)
+}
+
+// xmlMarshalGenerated writes a resource of a type this package generates.
+func xmlMarshalGenerated(e *xml.Encoder, resource Resource, inner xml.StartElement) (bool, error) {
+	switch r := resource.(type) {
+{{- range .ResourceNames}}
+	case *{{.}}:
+		return true, r.marshalXML(e, inner)
+{{- end}}
+	}
+	return false, nil
 }
 
 // xhtmlFragment is where the root element of a validated Narrative.div sits in
@@ -1233,77 +1280,567 @@ func (c *xmlChildren) encodeInto(e *xml.Encoder, start xml.StartElement) error {
 // XML Deserialization Helpers
 // ============================================================================
 
+// ErrXMLTooNested is returned when the elements of an XML document nest deeper than
+// the reader tracks. It replaces ErrJSONTooNested for XML reads: errors.Is(err,
+// ErrJSONTooNested) no longer holds there.
+var ErrXMLTooNested = errors.New("XML nesting is too deep to scan")
+
+// XMLIssueKind says what a finding of UnmarshalResourceXMLReport is.
+type XMLIssueKind int
+
+// The kinds of finding. FHIR lets a reader ignore all of them (xml.html §2.6.1):
+// the resource that comes back is the one UnmarshalResourceXML reads.
+const (
+	// XMLUnknownElement is an element the definition of its parent does not have.
+	// It and everything under it is dropped.
+	XMLUnknownElement XMLIssueKind = iota + 1
+	// XMLUnknownAttribute is an attribute the definition does not have, which is
+	// also one with a namespace: "xml:lang" and "p:value" are not "lang" and "value".
+	XMLUnknownAttribute
+	// XMLDuplicateElement is an element that appears again where the definition
+	// allows at most one, including another variant of the same choice. The last
+	// one wins, except for a choice, which keeps every variant.
+	XMLDuplicateElement
+	// XMLOutOfOrderElement is an element that comes after one that the definition
+	// puts later. The reader accepts any order.
+	XMLOutOfOrderElement
+	// XMLProcessingInstruction is a processing instruction, which a FHIR resource
+	// should not carry. It is dropped, except inside an UnknownResource.
+	XMLProcessingInstruction
+	// XMLUnwrappedResource is a resource written without the wrapper element that
+	// holds it, which this library used to write and still reads.
+	XMLUnwrappedResource
+)
+
+// XMLIssue is one finding of UnmarshalResourceXMLReport.
+type XMLIssue struct {
+	Kind XMLIssueKind
+	// Location says where, in the XML location grammar (version 1), which is not
+	// FHIRPath: the segments from the root, separated by "/", each with the index of
+	// the element among its siblings with the same name, counted from 0, whether it
+	// is repeated or not and whether it is known or not. The root has no index.
+	//
+	//	/Patient/name[1]/family[0]
+	//	/Bundle/entry[0]/resource[0]/Patient[0]
+	//
+	// An element outside the FHIR namespace is {uri}local, an attribute is the last
+	// segment, @local or @{uri}local, and a processing instruction outside the root
+	// is at "/".
+	Location string
+	// Offset is the byte that follows the end of the start tag of the element
+	// (after "/>" in an empty element), or of the processing instruction: the value
+	// of encoding/xml's Decoder.InputOffset.
+	Offset int64
+	// Line and Column are that same position (Decoder.InputPos).
+	Line, Column int
+	Detail       string
+}
+
+// xmlReader is the state of one read. Every decoder gets it from its parent, which
+// has pushed the element being decoded: the stack of names says where an error
+// happened, and, when a report is being built, where each finding is.
+type xmlReader struct {
+	names []string
+	rep   *xmlReport
+}
+
+func newXMLReader() *xmlReader {
+	return &xmlReader{names: make([]string, 0, 16)}
+}
+
+// xmlReport is what UnmarshalResourceXMLReport collects.
+type xmlReport struct {
+	issues []XMLIssue
+	frames []xmlFrame
+	depth  int
+}
+
+// xmlFrame is the bookkeeping of one open element in a report.
+type xmlFrame struct {
+	key     string // its segment in a location, without the index
+	idx     int    // how many siblings with that name came before
+	counts  map[string]int
+	maxRank int      // the highest rank of a child seen (the high-water mark)
+	seen    []uint64 // the ranks that a child with at most one occurrence took
+}
+
+// push enters a child element: the namespace of every element is the FHIR one
+// (E1), except the XHTML root of a narrative, which xhtmlChild names and which
+// the caller resolves by type.
+func (rd *xmlReader) push(d *xml.Decoder, t xml.StartElement, xhtmlChild string) error {
+	if t.Name.Space != fhirNamespace &&
+		!(xhtmlChild != "" && t.Name.Local == xhtmlChild && t.Name.Space == xhtmlNamespace) {
+		return fmt.Errorf("element <%s> at %s is in the namespace %q, not the FHIR namespace %s",
+			t.Name.Local, rd.path(t.Name.Local), t.Name.Space, fhirNamespace)
+	}
+	rd.names = append(rd.names, t.Name.Local)
+	if rd.rep != nil {
+		rd.rep.push(t.Name)
+	}
+	return nil
+}
+
+func (rd *xmlReader) pop() {
+	rd.names = rd.names[:len(rd.names)-1]
+	if rd.rep != nil {
+		rd.rep.depth--
+	}
+}
+
+// path is the path of the open elements followed by name, for an error message.
+func (rd *xmlReader) path(name string) string {
+	var b strings.Builder
+	for _, n := range rd.names {
+		b.WriteByte('/')
+		b.WriteString(n)
+	}
+	if name != "" {
+		b.WriteByte('/')
+		b.WriteString(name)
+	}
+	if b.Len() == 0 {
+		return "/"
+	}
+	return b.String()
+}
+
+func (r *xmlReport) push(name xml.Name) {
+	key := name.Local
+	if name.Space != fhirNamespace {
+		key = "{" + name.Space + "}" + name.Local
+	}
+	idx := 0
+	if r.depth > 0 {
+		parent := &r.frames[r.depth-1]
+		if parent.counts == nil {
+			parent.counts = make(map[string]int)
+		}
+		idx = parent.counts[key]
+		parent.counts[key] = idx + 1
+	}
+	if r.depth == len(r.frames) {
+		r.frames = append(r.frames, xmlFrame{})
+	}
+	f := &r.frames[r.depth]
+	r.depth++
+	f.key, f.idx, f.maxRank = key, idx, -1
+	clear(f.counts)
+	clear(f.seen)
+}
+
+// location is the location of the innermost open element, or of "/" when none is.
+func (r *xmlReport) location() string {
+	if r.depth == 0 {
+		return "/"
+	}
+	var b strings.Builder
+	for i := 0; i < r.depth; i++ {
+		b.WriteByte('/')
+		b.WriteString(r.frames[i].key)
+		if i > 0 {
+			b.WriteByte('[')
+			b.WriteString(strconv.Itoa(r.frames[i].idx))
+			b.WriteByte(']')
+		}
+	}
+	return b.String()
+}
+
+func (rd *xmlReader) report(d *xml.Decoder, kind XMLIssueKind, location, detail string) {
+	line, col := d.InputPos()
+	rd.rep.issues = append(rd.rep.issues, XMLIssue{
+		Kind: kind, Location: location, Offset: d.InputOffset(),
+		Line: line, Column: col, Detail: detail,
+	})
+}
+
+// kid notes, in a report, that the child just pushed has the given rank in its
+// parent and whether the definition allows at most one of it: it is a duplicate
+// when that one was seen, and out of order when a later rank was.
+func (rd *xmlReader) kid(d *xml.Decoder, rank int, max1 bool) {
+	if rd.rep != nil {
+		rd.kidReport(d, rank, max1)
+	}
+}
+
+func (rd *xmlReader) kidReport(d *xml.Decoder, rank int, max1 bool) {
+	r := rd.rep
+	if r.depth < 2 {
+		return
+	}
+	parent := &r.frames[r.depth-2]
+	if max1 {
+		word := rank / 64
+		for len(parent.seen) <= word {
+			parent.seen = append(parent.seen, 0)
+		}
+		bit := uint64(1) << (rank % 64)
+		if parent.seen[word]&bit != 0 {
+			rd.report(d, XMLDuplicateElement, r.location(), "the element may occur once")
+		}
+		parent.seen[word] |= bit
+	}
+	if rank < parent.maxRank {
+		rd.report(d, XMLOutOfOrderElement, r.location(), "the element comes after one that the definition puts later")
+	} else {
+		parent.maxRank = rank
+	}
+}
+
+// attr handles an attribute that the type does not read: a declaration of the
+// XMLSchema-instance namespace or an attribute in it is an error (E2), a namespace
+// declaration is nothing, and anything else is an unknown attribute.
+func (rd *xmlReader) attr(d *xml.Decoder, a xml.Attr) error {
+	if err := rd.checkAttr(a); err != nil {
+		return err
+	}
+	if rd.rep != nil && a.Name.Space != "xmlns" && !(a.Name.Space == "" && a.Name.Local == "xmlns") {
+		name := a.Name.Local
+		if a.Name.Space != "" {
+			name = "{" + a.Name.Space + "}" + name
+		}
+		rd.report(d, XMLUnknownAttribute, rd.rep.location()+"/@"+name, "the definition has no such attribute")
+	}
+	return nil
+}
+
+// attrs handles the attributes of an element that reads none.
+func (rd *xmlReader) attrs(d *xml.Decoder, start xml.StartElement) error {
+	for _, a := range start.Attr {
+		if err := rd.attr(d, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkAttr is E2: no declaration of the XMLSchema-instance namespace, under any
+// prefix and also as the default one, and no attribute in that namespace.
+func (rd *xmlReader) checkAttr(a xml.Attr) error {
+	if a.Name.Space == xsiNamespace ||
+		((a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns")) && a.Value == xsiNamespace) {
+		return fmt.Errorf("the %s namespace is not allowed in a FHIR resource (at %s)", xsiNamespace+" (XMLSchema-instance)", rd.path(""))
+	}
+	return nil
+}
+
+// unknown reads an element the definition does not have: it is reported, and it is
+// consumed whole with the checks that apply to anything in a resource.
+func (rd *xmlReader) unknown(d *xml.Decoder, t xml.StartElement) error {
+	if rd.rep != nil {
+		rd.report(d, XMLUnknownElement, rd.rep.location(), "the definition has no such element")
+	}
+	for _, a := range t.Attr {
+		if err := rd.checkAttr(a); err != nil {
+			return err
+		}
+	}
+	return rd.consume(d)
+}
+
+// consume reads up to the end of the element that is open, which is the innermost
+// one on the stack, and does not leave it. It replaces Decoder.Skip, which looked
+// at nothing: here the namespace, the XMLSchema-instance namespace, the DTD and the
+// text of everything that is dropped are checked (E1, E2, E3, E5), and its
+// processing instructions are reported.
+func (rd *xmlReader) consume(d *xml.Decoder) error {
+	depth := 0
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
+			for _, a := range t.Attr {
+				if err := rd.checkAttr(a); err != nil {
+					return err
+				}
+			}
+			depth++
+		case xml.EndElement:
+			if depth == 0 {
+				return nil
+			}
+			rd.pop()
+			depth--
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// misc handles what a content loop does not act on. Text that is not white space is
+// an error (E5), as is a directive (E3); a comment is nothing, a declaration is not
+// reported (golang/go#68499 lets one in anywhere), and any other processing
+// instruction is reported.
+func (rd *xmlReader) misc(d *xml.Decoder, tok xml.Token, primitive bool) error {
+	switch t := tok.(type) {
+	case xml.CharData:
+		if !xmlAllSpace(t) {
+			return rd.errText(t, primitive)
+		}
+	case xml.ProcInst:
+		if rd.rep != nil && t.Target != "xml" {
+			rd.report(d, XMLProcessingInstruction, rd.rep.location(), "processing instruction "+t.Target)
+		}
+	case xml.Directive:
+		return fmt.Errorf("directive <!%s> (a DTD) is not allowed in a FHIR resource (at %s)", xmlClip(string(t)), rd.path(""))
+	}
+	return nil
+}
+
+func (rd *xmlReader) errText(text []byte, primitive bool) error {
+	if primitive {
+		return fmt.Errorf("unexpected text %q at %s: FHIR XML carries a primitive's value in the value attribute, never as text",
+			xmlClip(string(text)), rd.path(""))
+	}
+	return fmt.Errorf("unexpected text %q at %s: only white space may sit between FHIR elements",
+		xmlClip(string(text)), rd.path(""))
+}
+
+// xmlBOM is the UTF-8 signature, U+FEFF. XML 1.0 §4.3.3 and Appendix F: a document
+// may begin with it, and it is not part of the document's content.
+const xmlBOM = "\xef\xbb\xbf"
+
+// xmlRootStart gives the start element of what encoding/xml asks a generated type
+// to write as the root: in the FHIR namespace, bound once as the default one. A
+// caller may already have bound it, in Name.Space or in an xmlns attribute, and
+// that is not repeated (a start tag with two xmlns attributes is not well-formed:
+// Namespaces in XML 1.0 §6.2). A start that puts the element in another namespace
+// is an error and is not overridden: the element has to be in the FHIR namespace,
+// and writing it in another one, or silently in this one, would hide a mistake.
+func xmlRootStart(start xml.StartElement) (xml.StartElement, error) {
+	space, attrs := start.Name.Space, start.Attr
+	for i, a := range start.Attr {
+		if a.Name.Space != "" || a.Name.Local != "xmlns" {
+			continue
+		}
+		if a.Value != "" {
+			if space != "" && space != a.Value {
+				return start, fmt.Errorf("element <%s> is in the namespace %q and binds %q as the default: it has to be in the FHIR namespace %s",
+					start.Name.Local, space, a.Value, fhirNamespace)
+			}
+			space = a.Value
+		}
+		attrs = slices.Delete(slices.Clone(start.Attr), i, i+1)
+		break
+	}
+	if space == "" {
+		space = fhirNamespace
+	}
+	if space != fhirNamespace {
+		return start, fmt.Errorf("element <%s> is in the namespace %q: it has to be in the FHIR namespace %s",
+			start.Name.Local, space, fhirNamespace)
+	}
+	start.Name.Space, start.Attr = space, attrs
+	return start, nil
+}
+
+// xmlClip shortens a string for an error message.
+func xmlClip(s string) string {
+	const limit = 40
+	if len(s) > limit {
+		return s[:limit] + "..."
+	}
+	return s
+}
+
+// xmlAllSpace reports whether b is only space in the sense of XML 1.0 production S
+// (space, TAB, CR, LF): a no-break space is text.
+func xmlAllSpace(b []byte) bool {
+	for _, c := range b {
+		if !xmlIsSpace(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// unwrapped reports that the resource just pushed is written without the wrapper.
+func (rd *xmlReader) unwrapped(d *xml.Decoder, t xml.StartElement) {
+	if rd.rep != nil {
+		rd.report(d, XMLUnwrappedResource, rd.rep.location(), "the resource is not inside its wrapper element")
+	}
+}
+
+// errOneResource is E6: a wrapper holds exactly one resource.
+func (rd *xmlReader) errOneResource(wrapper string, found string) error {
+	return fmt.Errorf("element <%s> at %s must hold exactly one resource: %s", wrapper, rd.path(""), found)
+}
+
+// xmlCharsetReader refuses every encoding a document declares: the only one FHIR
+// allows is UTF-8, which the decoder reads on its own (E7).
+func xmlCharsetReader(label string, _ io.Reader) (io.Reader, error) {
+	return nil, fmt.Errorf("FHIR XML resources SHALL be exchanged using UTF-8 (xml.html §2.6.1), but the document declares the encoding %q", label)
+}
+
+// xmlDecoder is what the generated types implement to be read inside a document.
+type xmlDecoder interface {
+	decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error
+}
+
 // UnmarshalResourceXML deserializes FHIR XML bytes to the correct resource type.
 // It reads the root element name to determine the resource type, creates the
-// appropriate struct via the registry, and calls UnmarshalXML.
+// appropriate struct via the registry, and decodes it.
+//
+// What the specification or XML forbid is an error: an element outside the FHIR
+// namespace (the XHTML of a narrative aside), a declaration of the
+// XMLSchema-instance namespace, a DTD, text where only elements go, text or a
+// second element outside the root, an encoding other than UTF-8, and a wrapper
+// that does not hold exactly one resource. What the specification lets a reader
+// ignore (unknown elements and attributes, repeated elements, elements out of
+// order, processing instructions) is dropped without a word; UnmarshalResourceXMLReport
+// says where it is.
 func UnmarshalResourceXML(data []byte) (Resource, error) {
+	return unmarshalResourceXML(data, newXMLReader())
+}
+
+// UnmarshalResourceXMLReport is UnmarshalResourceXML and a list of what it dropped
+// or accepted although the specification does not like it: unknown elements and
+// attributes, repeated elements, elements out of order, processing instructions
+// and resources written without their wrapper. The resource is the one
+// UnmarshalResourceXML returns.
+//
+// The list is ordered by offset, and at the same offset by kind. On an error the
+// resource is nil and the list holds the findings before it.
+func UnmarshalResourceXMLReport(data []byte) (Resource, []XMLIssue, error) {
+	rd := newXMLReader()
+	rd.rep = &xmlReport{}
+	resource, err := unmarshalResourceXML(data, rd)
+	issues := rd.rep.issues
+	slices.SortStableFunc(issues, func(a, b XMLIssue) int {
+		if a.Offset != b.Offset {
+			return int(a.Offset - b.Offset)
+		}
+		return int(a.Kind) - int(b.Kind)
+	})
+	if err != nil {
+		return nil, issues, err
+	}
+	return resource, issues, nil
+}
+
+func unmarshalResourceXML(data []byte, rd *xmlReader) (Resource, error) {
 	// Reject over-deep documents before decoding. The XML decode path recurses
-	// mutually — UnmarshalXML -> xmlDecodeContainedResource ->
-	// xmlDecodeInlineResource -> UnmarshalXML — at roughly 1.4 KB of stack per
-	// level, so a large enough body exhausts the goroutine stack. That surfaces
-	// as `fatal error: stack overflow`, which recover() cannot catch: the whole
-	// process dies, taking every in-flight request with it.
+	// mutually — decodeXML -> xmlDecodeWrappedResource -> xmlDecodeInlineResource ->
+	// decodeXML — at roughly 1.4 KB of stack per level, so a large enough body
+	// exhausts the goroutine stack. That surfaces as `fatal error: stack overflow`,
+	// which recover() cannot catch: the whole process dies, taking every in-flight
+	// request with it.
 	//
 	// Unlike the JSON path this is linear in memory rather than quadratic, so the
 	// concern is purely the stack. The same MaxResourceDepth applies, for one
 	// limit across both formats.
 	if limit := MaxResourceDepth; limit > 0 {
-		depth, err := xmlResourceNestingDepth(data, limit)
-		if err != nil {
-			return nil, err
-		}
-		if depth > limit {
-			return nil, fmt.Errorf("%w: at least %d levels, limit is %d",
+		depth, at, err := xmlResourceNestingDepth(data, limit)
+		if err == nil && depth > limit {
+			err = fmt.Errorf("%w: at least %d levels, limit is %d",
 				ErrMaxResourceDepth, depth, limit)
+		}
+		if err != nil {
+			if rd.rep != nil {
+				// What came before the element that is too deep is read, so that the
+				// report holds what it found until the error. It costs nothing when
+				// there is no error, and the prefix is, by construction, within the
+				// limit. Its own outcome is the end of the input, which is not the error.
+				_, _ = xmlDecodeDocument(data[:at], rd) //nolint:errcheck // only the findings are wanted
+			}
+			return nil, err
 		}
 	}
 
+	return xmlDecodeDocument(data, rd)
+}
+
+// xmlDecodeDocument reads a document, whose depth has been checked.
+func xmlDecodeDocument(data []byte, rd *xmlReader) (Resource, error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
-	for {
+	d.CharsetReader = xmlCharsetReader
+	var resource Resource
+	hasBOM := bytes.HasPrefix(data, []byte(xmlBOM))
+	for first := true; ; first = false {
 		tok, err := d.Token()
 		if err != nil {
-			return nil, fmt.Errorf("failed to find root element: %w", err)
+			if resource == nil {
+				return nil, fmt.Errorf("failed to find root element: %w", err)
+			}
+			if err == io.EOF {
+				return resource, nil
+			}
+			return nil, fmt.Errorf("reading after the root element: %w", err)
 		}
-		if start, ok := tok.(xml.StartElement); ok {
-			if !IsKnownResourceType(start.Name.Local) {
-				return xmlDecodeUnknownResource(d, start)
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if resource != nil {
+				return nil, fmt.Errorf("element <%s> outside the root element: a document has one root", t.Name.Local)
 			}
-			resource, err := NewResource(start.Name.Local)
+			resource, err = xmlDecodeRoot(d, t, rd)
 			if err != nil {
-				return nil, fmt.Errorf("unknown resource type %q: %w", start.Name.Local, err)
-			}
-			type xmlUnmarshaler interface {
-				UnmarshalXML(*xml.Decoder, xml.StartElement) error
-			}
-			u, ok := resource.(xmlUnmarshaler)
-			if !ok {
-				return nil, fmt.Errorf("resource %s does not implement UnmarshalXML", start.Name.Local)
-			}
-			if err := u.UnmarshalXML(d, start); err != nil {
 				return nil, err
 			}
-			return resource, nil
+		case xml.CharData:
+			if first && hasBOM {
+				// The signature is the bytes EF BB BF at the start of the input, and
+				// nothing else: U+FEFF written as a reference or in a CDATA section
+				// is content.
+				t = bytes.TrimPrefix(t, []byte(xmlBOM))
+			}
+			if !xmlAllSpace(t) {
+				return nil, fmt.Errorf("unexpected text %q outside the root element", xmlClip(string(t)))
+			}
+		case xml.Directive:
+			return nil, fmt.Errorf("directive <!%s> (a DTD) is not allowed in a FHIR resource", xmlClip(string(t)))
+		case xml.ProcInst:
+			if rd.rep != nil && t.Target != "xml" {
+				rd.report(d, XMLProcessingInstruction, "/", "processing instruction "+t.Target)
+			}
 		}
 	}
 }
 
+// xmlDecodeRoot decodes the root element of a document.
+func xmlDecodeRoot(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (Resource, error) {
+	if err := rd.push(d, start, ""); err != nil {
+		return nil, err
+	}
+	res, err := xmlDecodeInlineResource(d, start, rd)
+	if err != nil {
+		return nil, err
+	}
+	rd.pop()
+	return res, nil
+}
+
 // xmlDecodePrimitiveString decodes a FHIR string primitive element.
-// Returns the value from the "value" attribute and an *Element if extensions/id are present.
-func xmlDecodePrimitiveString(d *xml.Decoder, start xml.StartElement) (*string, *Element, error) {
+// Returns the value from the value attribute and an *Element if extensions/id are present.
+func xmlDecodePrimitiveString(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*string, *Element, error) {
 	var value *string
 	var elem *Element
 
 	for _, attr := range start.Attr {
-		switch attr.Name.Local {
-		case "value":
-			v := attr.Value
-			value = &v
-		case "id":
-			if elem == nil {
-				elem = &Element{}
+		if attr.Name.Space == "" {
+			switch attr.Name.Local {
+			case xmlValueAttr:
+				v := attr.Value
+				value = &v
+				continue
+			case xmlIDAttr:
+				if elem == nil {
+					elem = &Element{}
+				}
+				id := attr.Value
+				elem.Id = &id
+				continue
 			}
-			id := attr.Value
-			elem.Id = &id
+		}
+		if err := rd.attr(d, attr); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -1314,21 +1851,31 @@ func xmlDecodePrimitiveString(d *xml.Decoder, start xml.StartElement) (*string, 
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if t.Name.Local == "extension" {
+			if err := rd.push(d, t, ""); err != nil {
+				return nil, nil, err
+			}
+{{- if .XMLExtensionField}}
+			if t.Name.Local == xmlExtensionChild {
 				if elem == nil {
 					elem = &Element{}
 				}
-				var ext Extension
-				if err := ext.UnmarshalXML(d, t); err != nil {
+				var ext {{.XMLExtensionType}}
+				if err := ext.decodeXML(d, t, rd); err != nil {
 					return nil, nil, err
 				}
-				elem.Extension = append(elem.Extension, ext)
-			} else {
-				if err := d.Skip(); err != nil {
-					return nil, nil, err
-				}
+				elem.{{.XMLExtensionField}} = append(elem.{{.XMLExtensionField}}, ext)
+			} else if err := rd.unknown(d, t); err != nil {
+				return nil, nil, err
 			}
-		case xml.CharData:
+{{- else}}
+			if err := rd.unknown(d, t); err != nil {
+				return nil, nil, err
+			}
+{{- end}}
+			rd.pop()
+		case xml.EndElement:
+			return value, elem, nil
+		default:
 			// FHIR puts a primitive's value in the value attribute, never in the
 			// element's text: <id value="p1"/>, not <id>p1</id>. The second form
 			// was skipped in silence, so a document written that way decoded to an
@@ -1336,20 +1883,16 @@ func xmlDecodePrimitiveString(d *xml.Decoder, start xml.StartElement) (*string, 
 			//
 			// Whitespace between child elements is ordinary formatting and is not
 			// text in this sense.
-			if text := bytes.TrimSpace(t); len(text) > 0 {
-				return nil, nil, fmt.Errorf(
-					"element <%s> carries its value as text (%q); FHIR XML puts it in the value attribute",
-					start.Name.Local, text)
+			if err := rd.misc(d, tok, true); err != nil {
+				return nil, nil, err
 			}
-		case xml.EndElement:
-			return value, elem, nil
 		}
 	}
 }
 
 // xmlDecodePrimitiveBool decodes a FHIR boolean primitive element.
-func xmlDecodePrimitiveBool(d *xml.Decoder, start xml.StartElement) (*bool, *Element, error) {
-	s, elem, err := xmlDecodePrimitiveString(d, start)
+func xmlDecodePrimitiveBool(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*bool, *Element, error) {
+	s, elem, err := xmlDecodePrimitiveString(d, start, rd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1364,8 +1907,8 @@ func xmlDecodePrimitiveBool(d *xml.Decoder, start xml.StartElement) (*bool, *Ele
 }
 
 // xmlDecodePrimitiveInt decodes a FHIR integer primitive element.
-func xmlDecodePrimitiveInt(d *xml.Decoder, start xml.StartElement) (*int, *Element, error) {
-	s, elem, err := xmlDecodePrimitiveString(d, start)
+func xmlDecodePrimitiveInt(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*int, *Element, error) {
+	s, elem, err := xmlDecodePrimitiveString(d, start, rd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1406,8 +1949,8 @@ func xmlEncodePrimitiveInteger64Array(e *xml.Encoder, name string, values []*Int
 {{ end }}
 
 {{ if .UsesInteger64 }}// xmlDecodePrimitiveInteger64 decodes a FHIR integer64 primitive from XML.
-func xmlDecodePrimitiveInteger64(d *xml.Decoder, start xml.StartElement) (*Integer64, *Element, error) {
-	s, ext, err := xmlDecodePrimitiveString(d, start)
+func xmlDecodePrimitiveInteger64(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*Integer64, *Element, error) {
+	s, ext, err := xmlDecodePrimitiveString(d, start, rd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1424,8 +1967,8 @@ func xmlDecodePrimitiveInteger64(d *xml.Decoder, start xml.StartElement) (*Integ
 {{ end }}
 
 // xmlDecodePrimitiveInt64 decodes a FHIR integer64 primitive element.
-func xmlDecodePrimitiveInt64(d *xml.Decoder, start xml.StartElement) (*int64, *Element, error) {
-	s, elem, err := xmlDecodePrimitiveString(d, start)
+func xmlDecodePrimitiveInt64(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*int64, *Element, error) {
+	s, elem, err := xmlDecodePrimitiveString(d, start, rd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1440,8 +1983,8 @@ func xmlDecodePrimitiveInt64(d *xml.Decoder, start xml.StartElement) (*int64, *E
 }
 
 // xmlDecodePrimitiveUint32 decodes a FHIR unsignedInt/positiveInt primitive element.
-func xmlDecodePrimitiveUint32(d *xml.Decoder, start xml.StartElement) (*uint32, *Element, error) {
-	s, elem, err := xmlDecodePrimitiveString(d, start)
+func xmlDecodePrimitiveUint32(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*uint32, *Element, error) {
+	s, elem, err := xmlDecodePrimitiveString(d, start, rd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1457,8 +2000,8 @@ func xmlDecodePrimitiveUint32(d *xml.Decoder, start xml.StartElement) (*uint32, 
 }
 
 // xmlDecodePrimitiveDecimal decodes a FHIR decimal primitive element.
-func xmlDecodePrimitiveDecimal(d *xml.Decoder, start xml.StartElement) (*Decimal, *Element, error) {
-	s, elem, err := xmlDecodePrimitiveString(d, start)
+func xmlDecodePrimitiveDecimal(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*Decimal, *Element, error) {
+	s, elem, err := xmlDecodePrimitiveString(d, start, rd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1473,8 +2016,8 @@ func xmlDecodePrimitiveDecimal(d *xml.Decoder, start xml.StartElement) (*Decimal
 }
 
 // xmlDecodePrimitiveCode decodes a FHIR code primitive with a custom string-based type.
-func xmlDecodePrimitiveCode[T ~string](d *xml.Decoder, start xml.StartElement) (*T, *Element, error) {
-	s, elem, err := xmlDecodePrimitiveString(d, start)
+func xmlDecodePrimitiveCode[T ~string](d *xml.Decoder, start xml.StartElement, rd *xmlReader) (*T, *Element, error) {
+	s, elem, err := xmlDecodePrimitiveString(d, start, rd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1487,22 +2030,29 @@ func xmlDecodePrimitiveCode[T ~string](d *xml.Decoder, start xml.StartElement) (
 
 // xmlDecodeContainedResource decodes a <contained> element containing a polymorphic resource.
 // The pattern is: <contained><ResourceType>...</ResourceType></contained>
-func xmlDecodeContainedResource(d *xml.Decoder, start xml.StartElement) (Resource, error) {
-	return xmlDecodeWrappedResource(d, start)
+func xmlDecodeContainedResource(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (Resource, error) {
+	return xmlDecodeWrappedResource(d, start, rd)
 }
 
 // xmlDecodeWrappedResource decodes a wrapper element holding one polymorphic
-// resource: <wrapper><ResourceType>…</ResourceType></wrapper>.
+// resource: <wrapper><ResourceType>…</ResourceType></wrapper>. The caller has
+// pushed the wrapper.
 //
-// Anything else inside the wrapper is skipped whole, which matters more than it
-// sounds: the previous implementation consumed tokens until the *first* end
+// A wrapper holds exactly one resource (E6): the 1..1 of its definition. An empty
+// one and one with a second resource are errors, where the first was kept and the
+// second dropped, or nothing came back at all.
+//
+// Any other child is an unknown element and is consumed whole, which matters more
+// than it sounds: the previous implementation consumed tokens until the *first* end
 // element after the resource, so a stray sibling inside the wrapper closed the
 // loop early and left the decoder one level shallow. Every field after it was
 // then silently dropped — `<junk><a/></junk>` inside <contained> was enough to
 // make gender, birthDate and everything following disappear with err == nil.
-func xmlDecodeWrappedResource(d *xml.Decoder, start xml.StartElement) (Resource, error) {
+func xmlDecodeWrappedResource(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (Resource, error) {
+	if err := rd.attrs(d, start); err != nil {
+		return nil, err
+	}
 	var found Resource
-
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -1510,28 +2060,36 @@ func xmlDecodeWrappedResource(d *xml.Decoder, start xml.StartElement) (Resource,
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return nil, err
+			}
 			// The first child element is the resource, whether or not this version
 			// defines its type: an unrecognized one is captured rather than
 			// skipped, or a Bundle from a newer server would come back with an
 			// entry holding nothing and no error to say why.
-			if found == nil && looksLikeResourceElement(t) {
-				res, err := xmlDecodeInlineResource(d, t)
+			if looksLikeResourceElement(t) {
+				if found != nil {
+					return nil, rd.errOneResource(start.Name.Local, "a second resource, <"+t.Name.Local+">")
+				}
+				found, err = xmlDecodeInlineResource(d, t, rd)
 				if err != nil {
 					return nil, err
 				}
-				found = res
-				continue
-			}
-			// Not the resource: skip the whole element rather than falling out of
-			// the loop at its close.
-			if err := d.Skip(); err != nil {
+			} else if err := rd.unknown(d, t); err != nil {
 				return nil, err
 			}
-
+			rd.pop()
 		case xml.EndElement:
 			// The wrapper's own close, since every child element above is either
 			// consumed by its decoder or skipped entirely.
+			if found == nil {
+				return nil, rd.errOneResource(start.Name.Local, "it is empty")
+			}
 			return found, nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return nil, err
+			}
 		}
 	}
 }
@@ -1552,25 +2110,23 @@ func looksLikeResourceElement(start xml.StartElement) bool {
 	return c >= 'A' && c <= 'Z'
 }
 
-// xmlDecodeInlineResource decodes a resource element where the element name IS the resource type.
-func xmlDecodeInlineResource(d *xml.Decoder, start xml.StartElement) (Resource, error) {
+// xmlDecodeInlineResource decodes a resource element where the element name IS the
+// resource type. The caller has pushed it.
+func xmlDecodeInlineResource(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (Resource, error) {
 	if !IsKnownResourceType(start.Name.Local) {
 		// Kept rather than refused, the same as the JSON path. See
 		// UnknownResource.
-		return xmlDecodeUnknownResource(d, start)
+		return xmlDecodeUnknownResource(d, start, rd)
 	}
 	resource, err := NewResource(start.Name.Local)
 	if err != nil {
 		return nil, fmt.Errorf("unknown resource type %q: %w", start.Name.Local, err)
 	}
-	type xmlUnmarshaler interface {
-		UnmarshalXML(*xml.Decoder, xml.StartElement) error
-	}
-	u, ok := resource.(xmlUnmarshaler)
+	u, ok := resource.(xmlDecoder)
 	if !ok {
 		return nil, fmt.Errorf("resource %s does not implement UnmarshalXML", start.Name.Local)
 	}
-	if err := u.UnmarshalXML(d, start); err != nil {
+	if err := u.decodeXML(d, start, rd); err != nil {
 		return nil, err
 	}
 	return resource, nil
@@ -1586,6 +2142,11 @@ func xmlDecodeInlineResource(d *xml.Decoder, start xml.StartElement) (Resource, 
 // from the decoder's token stream (see xmlCaptureElement): it keeps the spelling of
 // empty elements where the decoder lets it tell, and it rewrites prefixes, quoting
 // and the escaping of text, so the tree is the same and the bytes need not be.
+//
+// A caller can build RawXML by hand, so it is read to its end and checked as the
+// reader checks a document (see xmlNormalizeRaw) before anything is written, and
+// Type has to be the name of its root. The root is written in the FHIR namespace
+// as the default one, whatever prefix the source gave it.
 func (u UnknownResource) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	if u.RawXML == "" {
 		if len(u.Raw) > 0 {
@@ -1595,7 +2156,11 @@ func (u UnknownResource) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		return fmt.Errorf("UnknownResource has no content to write")
 	}
 
-	attrs, inner, err := xmlSplitRoot(u.RawXML)
+	canonical, err := xmlNormalizeRaw(u.Type, u.RawXML)
+	if err != nil {
+		return fmt.Errorf("captured %s is not valid: %w", u.Type, err)
+	}
+	attrs, inner, err := xmlSplitRoot(canonical)
 	if err != nil {
 		return fmt.Errorf("captured %s is not well-formed XML: %w", u.Type, err)
 	}
@@ -1607,6 +2172,58 @@ func (u UnknownResource) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		Attr  []xml.Attr `xml:",any,attr"`
 		Inner string     `xml:",innerxml"`
 	}{Attr: attrs, Inner: inner}, xml.StartElement{Name: xml.Name{Local: u.Type}})
+}
+
+// xmlNormalizeRaw checks the XML of an UnknownResource and returns it as the
+// capture writes it: the root in the FHIR namespace as the default one, without
+// the prefix of the source.
+//
+// The check is the reader's: made of Char and UTF-8 (XML 1.0 §2.2), the root named
+// typ, and, to its end, E1 to E5 (see xmlCapture). Type has to be a valid name
+// first, so that a name that is not one is reported as that and not as a root that
+// differs.
+func xmlNormalizeRaw(typ, raw string) (string, error) {
+	if !xmlValidLocalName(typ) {
+		return "", fmt.Errorf("UnknownResource.Type %q is invalid: it is not an XML name", typ)
+	}
+	if err := xmlCheckString(raw); err != nil {
+		return "", err
+	}
+	d := xml.NewDecoder(strings.NewReader(raw))
+	d.CharsetReader = xmlCharsetReader
+	var out *string
+	hasBOM := strings.HasPrefix(raw, xmlBOM)
+	for first := true; ; first = false {
+		tok, err := d.Token()
+		if err == io.EOF && out != nil {
+			return *out, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if out != nil {
+				return "", fmt.Errorf("element <%s> outside the root element: a document has one root", t.Name.Local)
+			}
+			if t.Name.Local != typ {
+				return "", fmt.Errorf("UnknownResource.Type %q does not match the root element <%s> of its RawXML", typ, t.Name.Local)
+			}
+			out, err = xmlCaptureElement(d, t, true)
+			if err != nil {
+				return "", err
+			}
+		case xml.CharData:
+			if first && hasBOM {
+				t = bytes.TrimPrefix(t, []byte(xmlBOM))
+			}
+			if !xmlAllSpace(t) {
+				return "", fmt.Errorf("unexpected text %q outside the root element", xmlClip(string(t)))
+			}
+		case xml.Directive:
+			return "", fmt.Errorf("directive <!%s> (a DTD) is not allowed in a FHIR resource", xmlClip(string(t)))
+		}
+	}
 }
 
 // xmlSplitRoot splits a captured element into the attributes of its root, each
@@ -1660,8 +2277,21 @@ func xmlSplitRoot(raw string) ([]xml.Attr, string, error) {
 // as the default one, so the captured text is self-contained: a prefix declared on
 // an ancestor outside the element is re-declared where it is used instead of being
 // left dangling. Unlike the narrative it does not require a namespace for the root.
-func xmlDecodeUnknownResource(d *xml.Decoder, start xml.StartElement) (Resource, error) {
-	raw, err := xmlCaptureElement(d, start)
+//
+// Its content is not read, but it is checked as the rest of the document is:
+// elements in the FHIR namespace (a div in the XHTML namespace starts an XHTML
+// subtree, as in a narrative), no XMLSchema-instance, no DTD and no text between
+// elements. Its processing instructions are kept and are not reported, and nothing
+// else in it is.
+func xmlDecodeUnknownResource(d *xml.Decoder, start xml.StartElement, rd *xmlReader) (Resource, error) {
+	// Its attributes are not looked up in a definition, so none is unknown: only the
+	// XMLSchema-instance namespace is refused (E2).
+	for _, a := range start.Attr {
+		if err := rd.checkAttr(a); err != nil {
+			return nil, err
+		}
+	}
+	raw, err := xmlCaptureElement(d, start, true)
 	if err != nil {
 		return nil, fmt.Errorf("capturing unknown resource %q: %w", start.Name.Local, err)
 	}
@@ -1670,6 +2300,25 @@ func xmlDecodeUnknownResource(d *xml.Decoder, start xml.StartElement) (Resource,
 		u.RawXML = *raw
 	}
 	return u, nil
+}
+
+// UnmarshalXML reads an UnknownResource from the element it is given, with the same
+// checks as when it is the resource of a document (E1, E2, E3, E5), so that
+// xml.Unmarshal into one does not drop what it is told to read.
+func (u *UnknownResource) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	res, err := xmlDecodeUnknownResource(d, start, rd)
+	if err != nil {
+		return err
+	}
+	read := res.(*UnknownResource)
+	// The whole receiver is replaced, as UnmarshalJSON does: nothing of an earlier
+	// read stays.
+	*u = UnknownResource{Type: read.Type, RawXML: read.RawXML}
+	return nil
 }
 
 // xmlDecodeRawXHTML reads Narrative.div, whose start element the caller has just
@@ -1685,12 +2334,12 @@ func xmlDecodeUnknownResource(d *xml.Decoder, start xml.StartElement) (Resource,
 //
 // An <?xml …?> processing instruction inside the div is also rejected; see
 // xmlCaptureElement for the rest of the rules.
-func xmlDecodeRawXHTML(d *xml.Decoder, start xml.StartElement) (*string, error) {
+func xmlDecodeRawXHTML(d *xml.Decoder, start xml.StartElement, _ *xmlReader) (*string, error) {
 	if start.Name.Space != xhtmlNamespace {
 		return nil, fmt.Errorf("narrative <%s> must be in the %s namespace, got %q",
 			start.Name.Local, xhtmlNamespace, start.Name.Space)
 	}
-	return xmlCaptureElement(d, start)
+	return xmlCaptureElement(d, start, false)
 }
 
 // xmlBinding is one namespace prefix declared in the output being written.
@@ -1812,6 +2461,12 @@ type xmlCapture struct {
 	// generated and attrPrefix are scratch space reused across elements.
 	generated  []xmlBinding
 	attrPrefix []string
+	// strict is set for the content of an UnknownResource, which has to meet the
+	// rules of a FHIR document (E1, E2, E5) except inside an XHTML subtree, where
+	// xhtmlDepth counts the open elements of the subtree. The narrative is not
+	// strict: its own rules are the ones of xmlDecodeRawXHTML.
+	strict     bool
+	xhtmlDepth int
 }
 
 // xmlCaptureElement serializes the element whose start tag the decoder has just
@@ -1865,11 +2520,12 @@ type xmlCapture struct {
 // not what XML 1.0 §3.3.3 says (they must be read as a space), and nothing here can
 // tell them from a character reference: it is golang/go#20614. They come out as
 // &#x9; and &#xA;.
-func xmlCaptureElement(d *xml.Decoder, start xml.StartElement) (*string, error) {
+func xmlCaptureElement(d *xml.Decoder, start xml.StartElement, strict bool) (*string, error) {
 	c := xmlCapture{
 		d:      d,
 		out:    make([]byte, 0, 256),
 		rootNS: start.Name.Space,
+		strict: strict,
 	}
 	if err := c.startElement(start, 0); err != nil {
 		return nil, err
@@ -1889,8 +2545,13 @@ func xmlCaptureElement(d *xml.Decoder, start xml.StartElement) (*string, error) 
 		case xml.EndElement:
 			c.endElement()
 		case xml.CharData:
+			if c.strict && c.xhtmlDepth == 0 && !xmlAllSpace(t) {
+				return nil, fmt.Errorf("unexpected text %q between the elements of an unknown resource", xmlClip(string(t)))
+			}
 			c.closeStartTag()
 			c.out = xmlAppendText(c.out, t)
+		case xml.Directive:
+			return nil, fmt.Errorf("directive <!%s> (a DTD) is not allowed in a FHIR resource", xmlClip(string(t)))
 		case xml.Comment:
 			if bytes.Contains(t, []byte("--")) || bytes.HasSuffix(t, []byte("-")) {
 				return nil, fmt.Errorf("comment contains \"--\" or ends with \"-\"")
@@ -1903,7 +2564,10 @@ func xmlCaptureElement(d *xml.Decoder, start xml.StartElement) (*string, error) 
 			c.out = append(c.out, t...)
 			c.out = append(c.out, "-->"...)
 		case xml.ProcInst:
-			if strings.EqualFold(t.Target, "xml") {
+			// The narrative rejects an <?xml?> inside it (json.html). Outside it, the
+			// content of an UnknownResource is not read: the decoder lets one in
+			// anywhere (golang/go#68499), and it is kept as any other instruction.
+			if strings.EqualFold(t.Target, "xml") && (!c.strict || c.xhtmlDepth > 0) {
 				return nil, fmt.Errorf("processing instruction <?%s?> is not allowed inside an element", t.Target)
 			}
 			if err := xmlCheckChars(t.Inst); err != nil {
@@ -1935,6 +2599,9 @@ func (c *xmlCapture) closeStartTag() {
 // endElement closes the innermost element: as "/>" when it was self-closed in the
 // source, as an end tag otherwise.
 func (c *xmlCapture) endElement() {
+	if c.xhtmlDepth > 0 {
+		c.xhtmlDepth--
+	}
 	top := c.open[len(c.open)-1]
 	if c.pending && c.reliable && c.d.InputOffset() == c.pendingOffset {
 		c.out = append(c.out, "/>"...)
@@ -1969,6 +2636,11 @@ func (c *xmlCapture) prefixOrDeclare(uri string) string {
 // decoder offset ahead of the token, used to tell whether the decoder read bytes
 // for it; it is 0 for the root, whose token the caller consumed.
 func (c *xmlCapture) startElement(t xml.StartElement, before int64) error {
+	if c.strict {
+		if err := c.checkFHIR(t); err != nil {
+			return err
+		}
+	}
 	if !xmlValidLocalName(t.Name.Local) {
 		return fmt.Errorf("element name %q is not a valid local name", t.Name.Local)
 	}
@@ -2082,6 +2754,32 @@ func (c *xmlCapture) startElement(t xml.StartElement, before int64) error {
 	return nil
 }
 
+// checkFHIR applies E1 and E2 to an element of an UnknownResource: it is in the FHIR
+// namespace and neither declares nor uses XMLSchema-instance. An XHTML div opens a
+// subtree that the rules do not reach, as the narrative of a known resource does.
+func (c *xmlCapture) checkFHIR(t xml.StartElement) error {
+	if c.xhtmlDepth > 0 {
+		c.xhtmlDepth++
+		return nil
+	}
+	if len(c.open) > 0 && t.Name.Space == xhtmlNamespace && t.Name.Local == xmlXHTMLRoot {
+		c.xhtmlDepth = 1
+		return nil
+	}
+	if t.Name.Space != fhirNamespace {
+		return fmt.Errorf("element <%s> of an unknown resource is in the namespace %q, not the FHIR namespace %s",
+			t.Name.Local, t.Name.Space, fhirNamespace)
+	}
+	for _, a := range t.Attr {
+		if a.Name.Space == xsiNamespace ||
+			((a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns")) && a.Value == xsiNamespace) {
+			return fmt.Errorf("the %s (XMLSchema-instance) namespace is not allowed in a FHIR resource (element <%s> of an unknown resource)",
+				xsiNamespace, t.Name.Local)
+		}
+	}
+	return nil
+}
+
 // xmlValidLocalName reports whether name is a legal NCName: a name without a
 // colon (XML 1.0 §2.3 NameStartChar and NameChar, Namespaces in XML §3). It is used
 // for local names and for the prefixes of namespace declarations.
@@ -2122,20 +2820,46 @@ func xmlNameExtraChar(r rune) bool {
 
 // xmlCheckChars rejects what XML 1.0 §2.2 does not allow in a document: bytes that
 // are not UTF-8 and characters outside the Char production. encoding/xml checks
-// text and attribute values but not comments or processing instructions.
+// text and attribute values but not comments or processing instructions, and it
+// does not refuse what it is asked to write: it writes U+FFFD in its place.
 func xmlCheckChars(b []byte) error {
-	for len(b) > 0 {
-		r, size := utf8.DecodeRune(b)
+	return xmlCheckString(string(b))
+}
+
+// xmlCheckString is xmlCheckChars for a string.
+func xmlCheckString(s string) error {
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
 		if r == utf8.RuneError && size == 1 {
-			return fmt.Errorf("invalid UTF-8")
+			return fmt.Errorf("invalid UTF-8 is not allowed in XML")
 		}
 		if !(r == 0x9 || r == 0xA || r == 0xD || (r >= 0x20 && r <= 0xD7FF) ||
 			(r >= 0xE000 && r <= 0xFFFD) || (r >= 0x10000 && r <= 0x10FFFF)) {
 			return fmt.Errorf("character %U is not allowed in XML", r)
 		}
-		b = b[size:]
+		s = s[size:]
 	}
 	return nil
+}
+
+// xmlAttrWriter collects the attributes of an element that is about to be written,
+// refusing a value that XML cannot carry.
+type xmlAttrWriter struct {
+	list []xml.Attr
+	err  error
+}
+
+// add appends the attribute when it has a value. The first value that is not made
+// of Char is the error, and nothing is added after it.
+func (w *xmlAttrWriter) add(name string, value *string) {
+	if value == nil || w.err != nil {
+		return
+	}
+	if err := xmlCheckString(*value); err != nil {
+		w.err = fmt.Errorf("attribute %s: %w", name, err)
+		return
+	}
+	w.list = append(w.list, xml.Attr{Name: xml.Name{Local: name}, Value: *value})
 }
 
 // xmlHasSurrogateRef reports whether src, the source text of a start tag or of
@@ -2261,7 +2985,7 @@ func xmlAppendAttr(dst []byte, value string) []byte {
 //
 // Malformed XML is not diagnosed here — the real decode reports it with position
 // information — so the scan stops and returns what it measured so far.
-func xmlResourceNestingDepth(data []byte, limit int) (int, error) {
+func xmlResourceNestingDepth(data []byte, limit int) (int, int64, error) {
 	// Bounds the scanner's own bookkeeping, well above any real document.
 	const maxScanNesting = 10000
 
@@ -2272,15 +2996,16 @@ func xmlResourceNestingDepth(data []byte, limit int) (int, error) {
 	depth, maxDepth := 0, 0
 
 	for {
+		before := dec.InputOffset()
 		tok, err := dec.Token()
 		if err != nil {
-			return maxDepth, nil // EOF or malformed: let the decoder speak
+			return maxDepth, 0, nil // EOF or malformed: let the decoder speak
 		}
 
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if len(isResource) >= maxScanNesting {
-				return 0, fmt.Errorf("%w: %d levels", ErrJSONTooNested, maxScanNesting)
+				return 0, before, fmt.Errorf("%w: %d levels", ErrXMLTooNested, maxScanNesting)
 			}
 			resource := IsKnownResourceType(t.Name.Local)
 			isResource = append(isResource, resource)
@@ -2289,14 +3014,14 @@ func xmlResourceNestingDepth(data []byte, limit int) (int, error) {
 				if depth > maxDepth {
 					maxDepth = depth
 					if maxDepth > limit {
-						return maxDepth, nil
+						return maxDepth, before, nil
 					}
 				}
 			}
 
 		case xml.EndElement:
 			if len(isResource) == 0 {
-				return maxDepth, nil // unbalanced; the decoder will report it
+				return maxDepth, 0, nil // unbalanced; the decoder will report it
 			}
 			if isResource[len(isResource)-1] {
 				depth--

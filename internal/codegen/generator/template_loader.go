@@ -135,7 +135,7 @@ type DatatypesConsolidatedData struct {
 // than one generated file lives in one place. The builder is the only one: it is
 // emitted for resources and for datatypes, and used to be 120 lines duplicated
 // between the two templates.
-var sharedTemplates = []string{"builder.go.tmpl"}
+var sharedTemplates = []string{"builder.go.tmpl", "xml_decode.go.tmpl"}
 
 // invokesTemplate matches a {{template "name"}} action, allowing the whitespace
 // and trim markers text/template accepts. Matching a fixed string missed
@@ -215,16 +215,21 @@ func writeTemplateFile(outputPath, templateName string, data interface{}) error 
 	return os.WriteFile(outputPath, content, 0o600)
 }
 
-// generateRegistryFromTemplate generates registry.go using template.
-func (c *CodeGen) generateRegistryFromTemplate() error {
-	var resourceNames []string
+// resourceNames is the sorted list of the generated resources.
+func (c *CodeGen) resourceNames() []string {
+	var names []string
 	for _, t := range c.types {
 		if t.Kind == kindResource {
-			resourceNames = append(resourceNames, t.Name)
+			names = append(names, t.Name)
 		}
 	}
+	sort.Strings(names)
+	return names
+}
 
-	sort.Strings(resourceNames)
+// generateRegistryFromTemplate generates registry.go using template.
+func (c *CodeGen) generateRegistryFromTemplate() error {
+	resourceNames := c.resourceNames()
 
 	data := RegistryTemplateData{
 		TemplateData: TemplateData{
@@ -683,14 +688,40 @@ func xmlTemplateFuncMap() template.FuncMap {
 			return fmt.Sprintf("%s.%sExt", receiver, prop.Name)
 		},
 
-		// hasIdField checks whether a type has an "id" property.
-		"hasIdField": func(t *analyzer.AnalyzedType) bool {
+		// hasXMLAttr reports whether the definition writes any property of the type
+		// as an XML attribute.
+		"hasXMLAttr": func(t *analyzer.AnalyzedType) bool {
 			for _, prop := range t.Properties {
-				if prop.JSONName == "id" {
+				if prop.XMLAttr {
 					return true
 				}
 			}
 			return false
+		},
+
+		// xhtmlChildName is the element of the type whose type is xhtml, or "".
+		"xhtmlChildName": func(t *analyzer.AnalyzedType) string {
+			for _, prop := range t.Properties {
+				if prop.FHIRType == fhirTypeXHTML && !prop.IsArray {
+					return prop.JSONName
+				}
+			}
+			return ""
+		},
+
+		// unwrappedResourceField is the Resource-typed element a type that is not a
+		// resource also reads without its wrapper, which this library used to write,
+		// or nil.
+		"unwrappedResourceField": func(t *analyzer.AnalyzedType) *analyzer.AnalyzedProperty {
+			if t.Kind == "resource" {
+				return nil
+			}
+			for i := range t.Properties {
+				if t.Properties[i].GoType == fhirTypeResource {
+					return &t.Properties[i]
+				}
+			}
+			return nil
 		},
 
 		// hasXHTML reports whether a type has a scalar element of FHIR type
@@ -698,7 +729,7 @@ func xmlTemplateFuncMap() template.FuncMap {
 		// Those types are written through a buffer so the xhtml goes out verbatim.
 		"hasXHTML": func(t *analyzer.AnalyzedType) bool {
 			for _, prop := range t.Properties {
-				if prop.FHIRType == "xhtml" && !prop.IsArray {
+				if prop.FHIRType == fhirTypeXHTML && !prop.IsArray {
 					return true
 				}
 			}
@@ -738,7 +769,7 @@ func xmlTemplateFuncMap() template.FuncMap {
 		// hasResourceField checks whether any property of a type has GoType "Resource".
 		"hasResourceField": func(t *analyzer.AnalyzedType) bool {
 			for _, prop := range t.Properties {
-				if prop.GoType == "Resource" {
+				if prop.GoType == fhirTypeResource {
 					return true
 				}
 			}
@@ -749,7 +780,7 @@ func xmlTemplateFuncMap() template.FuncMap {
 		// property, which is the wrapper element FHIR XML expects around it.
 		"resourceFieldJSONName": func(t *analyzer.AnalyzedType) string {
 			for _, prop := range t.Properties {
-				if prop.GoType == "Resource" {
+				if prop.GoType == fhirTypeResource {
 					return prop.JSONName
 				}
 			}
@@ -759,7 +790,7 @@ func xmlTemplateFuncMap() template.FuncMap {
 		// resourceFieldName returns the Go field name of the first Resource-typed property.
 		"resourceFieldName": func(t *analyzer.AnalyzedType) string {
 			for _, prop := range t.Properties {
-				if prop.GoType == "Resource" {
+				if prop.GoType == fhirTypeResource {
 					return prop.Name
 				}
 			}
@@ -812,10 +843,20 @@ type XMLHelpersTemplateData struct {
 	// UsesInteger64 gates the integer64 helpers, since the type only exists in
 	// releases that define the primitive.
 	UsesInteger64 bool
+	// ResourceNames are the generated resources, which the writer tells apart from
+	// a type of the caller that embeds one.
+	ResourceNames []string
+	// XMLNames are what the definitions say about how elements are written; see
+	// xmlNames.
+	XMLNames
 }
 
 // generateXMLHelpers generates xml_helpers.go from template.
 func (c *CodeGen) generateXMLHelpers() error {
+	names, err := c.xmlNames()
+	if err != nil {
+		return err
+	}
 	data := XMLHelpersTemplateData{
 		TemplateData: TemplateData{
 			PackageName: c.config.PackageName,
@@ -823,6 +864,8 @@ func (c *CodeGen) generateXMLHelpers() error {
 			FileType:    "xml_helpers",
 		},
 		UsesInteger64: c.usesInteger64(),
+		XMLNames:      names,
+		ResourceNames: c.resourceNames(),
 	}
 
 	path := filepath.Join(c.config.OutputDir, "xml_helpers.go")
@@ -895,7 +938,7 @@ func (c *CodeGen) generateDatatypesConsolidated() error {
 
 	// Collect base types first (Element, BackboneElement)
 	for _, t := range c.types {
-		if t.Name == "Element" || t.Name == "BackboneElement" {
+		if t.Name == fhirTypeElement || t.Name == "BackboneElement" {
 			allTypes = append(allTypes, t)
 		}
 	}
@@ -905,7 +948,7 @@ func (c *CodeGen) generateDatatypesConsolidated() error {
 		if t.Kind != "datatype" && t.Kind != "primitive" && t.Kind != "backbone" {
 			continue
 		}
-		if t.Name == "Element" || t.Name == "BackboneElement" {
+		if t.Name == fhirTypeElement || t.Name == "BackboneElement" {
 			continue
 		}
 

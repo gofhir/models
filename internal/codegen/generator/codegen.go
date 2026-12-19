@@ -167,7 +167,7 @@ func (c *CodeGen) loadStructureDefinitions(path string) ([]*parser.StructureDefi
 	var filtered []*parser.StructureDefinition
 	for _, sd := range sds {
 		// Keep base types even if abstract
-		if sd.Name == "Element" || sd.Name == "BackboneElement" {
+		if sd.Name == fhirTypeElement || sd.Name == "BackboneElement" {
 			filtered = append(filtered, sd)
 			continue
 		}
@@ -338,4 +338,133 @@ func toPascalCaseCode(code string) string {
 		}
 	}
 	return strings.Join(words, "")
+}
+
+// XMLNames holds the names the XML reader and writer use for what is not an
+// ordinary child element. None of them is written in the generator: each is read
+// from the StructureDefinitions, which say it in ElementDefinition.representation
+// and in the type of an element.
+type XMLNames struct {
+	// XMLIDAttr is the attribute of Element: the child of Element written as an
+	// XML attribute (representation xmlAttr).
+	XMLIDAttr string
+	// XMLExtensionChild is the only child of Element that is an element and not an
+	// attribute, which is the only child a primitive can have.
+	XMLExtensionChild string
+	// XMLExtensionField and XMLExtensionType are the Go field of Element that holds
+	// that child and the Go type of one of its items.
+	XMLExtensionField string
+	XMLExtensionType  string
+	// XMLValueAttr is the attribute that holds the value of a primitive: the
+	// element of a primitive type written as an attribute that Element does not
+	// have.
+	XMLValueAttr string
+	// XMLXHTMLRoot is the element whose type is the primitive xhtml.
+	XMLXHTMLRoot string
+}
+
+// xmlNames reads the XMLNames from the definitions, and fails when they do not
+// give one answer: a name that depended on which type was looked at could not be a
+// constant of the reader.
+func (c *CodeGen) xmlNames() (XMLNames, error) {
+	var names XMLNames
+	var element *parser.StructureDefinition
+	for _, sd := range c.rawSDs {
+		if sd.Name == fhirTypeElement && sd.Kind == parser.KindComplexType {
+			element = sd
+		}
+	}
+	if element == nil {
+		return names, fmt.Errorf("the definition of Element is not among the specifications")
+	}
+
+	// children returns the direct children of a type, split into attributes and
+	// elements.
+	children := func(sd *parser.StructureDefinition) (attrs, elems []string) {
+		for _, e := range sd.GetElements() {
+			rest, ok := strings.CutPrefix(e.Path, sd.Name+".")
+			if !ok || strings.Contains(rest, ".") {
+				continue
+			}
+			if e.HasRepresentation(parser.RepresentationXMLAttr) {
+				attrs = append(attrs, rest)
+			} else {
+				elems = append(elems, rest)
+			}
+		}
+		return attrs, elems
+	}
+
+	attrs, elems := children(element)
+	if len(attrs) != 1 || len(elems) > 1 {
+		return names, fmt.Errorf("the Element definition should have one attribute and at most one child element, has %v and %v", attrs, elems)
+	}
+	names.XMLIDAttr = attrs[0]
+	if len(elems) == 1 {
+		names.XMLExtensionChild = elems[0]
+	}
+
+	if names.XMLExtensionChild != "" {
+		found := false
+		for _, t := range c.types {
+			if t.FHIRName != "Element" {
+				continue
+			}
+			for _, p := range t.Properties {
+				if p.JSONName == names.XMLExtensionChild && p.IsArray {
+					names.XMLExtensionField = p.Name
+					names.XMLExtensionType = strings.TrimPrefix(p.GoType, "[]")
+					found = true
+				}
+			}
+		}
+		if !found {
+			return names, fmt.Errorf("the Element definition has the child %q but it is not a list among the analyzed types", names.XMLExtensionChild)
+		}
+	}
+
+	// The value attribute is the one every primitive that has one agrees on.
+	values := map[string]bool{}
+	for _, sd := range c.rawSDs {
+		if sd.Kind != parser.KindPrimitiveType {
+			continue
+		}
+		pa, _ := children(sd)
+		for _, a := range pa {
+			if a != names.XMLIDAttr {
+				values[a] = true
+			}
+		}
+	}
+	if len(values) != 1 {
+		return names, fmt.Errorf("the primitive types should agree on one value attribute, they give %v", values)
+	}
+	for v := range values {
+		names.XMLValueAttr = v
+	}
+
+	// The root of an XHTML subtree is the element of that type, which has to be
+	// the same everywhere.
+	roots := map[string]bool{}
+	for _, t := range c.types {
+		for _, p := range t.Properties {
+			if p.FHIRType == fhirTypeXHTML && !p.IsArray {
+				roots[p.JSONName] = true
+			}
+		}
+		for _, b := range t.BackboneTypes {
+			for _, p := range b.Properties {
+				if p.FHIRType == fhirTypeXHTML && !p.IsArray {
+					roots[p.JSONName] = true
+				}
+			}
+		}
+	}
+	if len(roots) > 1 {
+		return names, fmt.Errorf("the elements of type xhtml should have one name, they have %v", roots)
+	}
+	for r := range roots {
+		names.XMLXHTMLRoot = r
+	}
+	return names, nil
 }
