@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+* `UnmarshalResourceXMLReport` reads like `UnmarshalResourceXML` and also returns the findings the reader tolerates (`XMLIssue`, `XMLIssueKind`: unknown element, unknown attribute, duplicate element, out-of-order element, processing instruction, unwrapped resource), each with its location and offset.
+
+### Behavior changes (the XML reader is stricter)
+
+* New errors: an element outside the FHIR namespace (E1), XMLSchema-instance in the document (E2), a DTD or other directive (E3), text or a second element outside the root (E4), text where a FHIR element has none (E5), a wrapper (`contained`, `resource`, ...) that does not hold exactly one resource (E6) and a declared encoding other than UTF-8 (E7).
+* `ErrXMLTooNested` replaces `ErrJSONTooNested` for XML reads: code that tested `errors.Is(err, ErrJSONTooNested)` on an XML error must test `ErrXMLTooNested`. JSON reads keep `ErrJSONTooNested`.
+* A namespace-free fragment given to `xml.Unmarshal` is rejected (E1); the document must declare `http://hl7.org/fhir`. `xml.Marshal` of a resource now writes that namespace on the root.
+* The XML writer returns an error for a character XML 1.0 cannot carry in an attribute (`value`, `id`, `url`), and for an `UnknownResource` whose `Type` is not a valid XML name or does not match its `RawXML` root.
+* The public `MarshalXML` of resources, datatypes and backbones writes the FHIR namespace on its root (so `xml.Marshal` output reads back with `xml.Unmarshal`), and returns an error if the start element binds another default namespace.
+* `UnknownResource.RawXML` is validated before it is written: the whole document (characters, E1–E5, a single root) and a leading UTF-8 byte-order mark only at byte zero.
+* `xml.Unmarshal` into an `UnknownResource` captures the element with the same checks; a decode replaces the whole receiver.
+* Known losses of `encoding/xml`, not checked by this package: duplicate attributes, a misplaced or malformed `<?xml?>` declaration, reserved processing-instruction targets and namespace bindings, empty or whitespace-only CDATA, and character references to surrogates, which arrive as U+FFFD (golang/go#68295, #65691, #68460, #68499, #68296, #68293, #84231).
+
 ## [2.10.0](https://github.com/gofhir/models/compare/r4b/v2.9.0...r4b/v2.10.0) (2026-10-14)
 
 

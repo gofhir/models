@@ -209,11 +209,24 @@ func (r *Appointment) GetModifierExtensionByURL(url string) *Extension {
 }
 
 // MarshalXML serializes Appointment to FHIR-conformant XML.
+//
+// Called by encoding/xml, or by MarshalResourceXML, the element is the root of a
+// document, so it is written in the FHIR namespace; a document that is read back
+// has to be in it. Inside another resource the parent has declared the namespace,
+// and marshalXML is what writes it.
 func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "Appointment"
-		start.Name.Space = fhirNamespace
 	}
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
+	}
+	return r.marshalXML(e, start)
+}
+
+// marshalXML writes Appointment as the element start names.
+func (r Appointment) marshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
@@ -222,7 +235,7 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	if r.Meta != nil {
-		if err := r.Meta.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "meta"}}); err != nil {
+		if err := r.Meta.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "meta"}}); err != nil {
 			return err
 		}
 	}
@@ -233,7 +246,7 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	if r.Text != nil {
-		if err := r.Text.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
+		if err := r.Text.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
 			return err
 		}
 	}
@@ -245,17 +258,17 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		}
 	}
 	for _, item := range r.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.Identifier {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "identifier"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "identifier"}}); err != nil {
 			return err
 		}
 	}
@@ -263,37 +276,37 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	if r.CancelationReason != nil {
-		if err := r.CancelationReason.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "cancelationReason"}}); err != nil {
+		if err := r.CancelationReason.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "cancelationReason"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.ServiceCategory {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "serviceCategory"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "serviceCategory"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.ServiceType {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "serviceType"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "serviceType"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.Specialty {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "specialty"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "specialty"}}); err != nil {
 			return err
 		}
 	}
 	if r.AppointmentType != nil {
-		if err := r.AppointmentType.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "appointmentType"}}); err != nil {
+		if err := r.AppointmentType.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "appointmentType"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.ReasonCode {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "reasonCode"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "reasonCode"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.ReasonReference {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "reasonReference"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "reasonReference"}}); err != nil {
 			return err
 		}
 	}
@@ -304,7 +317,7 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	for _, item := range r.SupportingInformation {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "supportingInformation"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "supportingInformation"}}); err != nil {
 			return err
 		}
 	}
@@ -318,7 +331,7 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	for _, item := range r.Slot {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "slot"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "slot"}}); err != nil {
 			return err
 		}
 	}
@@ -332,17 +345,17 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	for _, item := range r.BasedOn {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "basedOn"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "basedOn"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.Participant {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "participant"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "participant"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.RequestedPeriod {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "requestedPeriod"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "requestedPeriod"}}); err != nil {
 			return err
 		}
 	}
@@ -351,7 +364,23 @@ func (r Appointment) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 }
 
 // UnmarshalXML deserializes Appointment from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *Appointment) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads Appointment from the element the caller has just pushed on rd.
+func (r *Appointment) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	if err := rd.attrs(d, start); err != nil {
+		return err
+	}
+
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -359,207 +388,243 @@ func (r *Appointment) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "id":
-				v, _, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 0, true)
+				v, _, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Id = v
 			case "meta":
+				rd.kid(d, 1, true)
 				var v Meta
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Meta = &v
 			case "implicitRules":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 2, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.ImplicitRules = v
 				r.ImplicitRulesExt = ext
 			case "language":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 3, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Language = v
 				r.LanguageExt = ext
 			case "text":
+				rd.kid(d, 4, true)
 				var v Narrative
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Text = &v
 			case "contained":
-				res, err := xmlDecodeContainedResource(d, t)
+				rd.kid(d, 5, false)
+				res, err := xmlDecodeWrappedResource(d, t, rd)
 				if err != nil {
 					return err
 				}
-				if res != nil {
-					r.Contained = append(r.Contained, res)
-				}
+				r.Contained = append(r.Contained, res)
 			case "extension":
+				rd.kid(d, 6, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 7, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "identifier":
+				rd.kid(d, 8, false)
 				var v Identifier
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Identifier = append(r.Identifier, v)
 			case "status":
-				v, ext, err := xmlDecodePrimitiveCode[AppointmentStatus](d, t)
+				rd.kid(d, 9, true)
+				v, ext, err := xmlDecodePrimitiveCode[AppointmentStatus](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Status = v
 				r.StatusExt = ext
 			case "cancelationReason":
+				rd.kid(d, 10, true)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.CancelationReason = &v
 			case "serviceCategory":
+				rd.kid(d, 11, false)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ServiceCategory = append(r.ServiceCategory, v)
 			case "serviceType":
+				rd.kid(d, 12, false)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ServiceType = append(r.ServiceType, v)
 			case "specialty":
+				rd.kid(d, 13, false)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Specialty = append(r.Specialty, v)
 			case "appointmentType":
+				rd.kid(d, 14, true)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.AppointmentType = &v
 			case "reasonCode":
+				rd.kid(d, 15, false)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ReasonCode = append(r.ReasonCode, v)
 			case "reasonReference":
+				rd.kid(d, 16, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ReasonReference = append(r.ReasonReference, v)
 			case "priority":
-				v, ext, err := xmlDecodePrimitiveUint32(d, t)
+				rd.kid(d, 17, true)
+				v, ext, err := xmlDecodePrimitiveUint32(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Priority = v
 				r.PriorityExt = ext
 			case "description":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 18, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Description = v
 				r.DescriptionExt = ext
 			case "supportingInformation":
+				rd.kid(d, 19, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.SupportingInformation = append(r.SupportingInformation, v)
 			case "start":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 20, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Start = v
 				r.StartExt = ext
 			case "end":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 21, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.End = v
 				r.EndExt = ext
 			case "minutesDuration":
-				v, ext, err := xmlDecodePrimitiveUint32(d, t)
+				rd.kid(d, 22, true)
+				v, ext, err := xmlDecodePrimitiveUint32(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.MinutesDuration = v
 				r.MinutesDurationExt = ext
 			case "slot":
+				rd.kid(d, 23, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Slot = append(r.Slot, v)
 			case "created":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 24, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Created = v
 				r.CreatedExt = ext
 			case "comment":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 25, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Comment = v
 				r.CommentExt = ext
 			case "patientInstruction":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 26, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.PatientInstruction = v
 				r.PatientInstructionExt = ext
 			case "basedOn":
+				rd.kid(d, 27, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.BasedOn = append(r.BasedOn, v)
 			case "participant":
+				rd.kid(d, 28, false)
 				var v AppointmentParticipant
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Participant = append(r.Participant, v)
 			case "requestedPeriod":
+				rd.kid(d, 29, false)
 				var v Period
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.RequestedPeriod = append(r.RequestedPeriod, v)
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -616,34 +681,53 @@ func (r *AppointmentParticipant) GetModifierExtensionByURL(url string) *Extensio
 }
 
 // MarshalXML serializes AppointmentParticipant to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b AppointmentParticipant) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "Appointment.participant"
 	}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes AppointmentParticipant as the element start names.
+func (b AppointmentParticipant) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "Appointment.participant"
+	}
+	var attrs xmlAttrWriter
+	attrs.add("id", b.Id)
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
 
 	for _, item := range b.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.Type {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "type"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "type"}}); err != nil {
 			return err
 		}
 	}
 	if b.Actor != nil {
-		if err := b.Actor.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "actor"}}); err != nil {
+		if err := b.Actor.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "actor"}}); err != nil {
 			return err
 		}
 	}
@@ -654,7 +738,7 @@ func (b AppointmentParticipant) MarshalXML(e *xml.Encoder, start xml.StartElemen
 		return err
 	}
 	if b.Period != nil {
-		if err := b.Period.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "period"}}); err != nil {
+		if err := b.Period.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "period"}}); err != nil {
 			return err
 		}
 	}
@@ -663,11 +747,30 @@ func (b AppointmentParticipant) MarshalXML(e *xml.Encoder, start xml.StartElemen
 }
 
 // UnmarshalXML deserializes AppointmentParticipant from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *AppointmentParticipant) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads AppointmentParticipant from the element the caller has just pushed on rd.
+func (r *AppointmentParticipant) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+			case "id":
+				v := a.Value
+				r.Id = &v
+				continue
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
 		}
 	}
 
@@ -678,58 +781,73 @@ func (r *AppointmentParticipant) UnmarshalXML(d *xml.Decoder, start xml.StartEle
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "extension":
+				rd.kid(d, 1, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 2, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "type":
+				rd.kid(d, 3, false)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Type = append(r.Type, v)
 			case "actor":
+				rd.kid(d, 4, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Actor = &v
 			case "required":
-				v, ext, err := xmlDecodePrimitiveCode[ParticipantRequired](d, t)
+				rd.kid(d, 5, true)
+				v, ext, err := xmlDecodePrimitiveCode[ParticipantRequired](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Required = v
 				r.RequiredExt = ext
 			case "status":
-				v, ext, err := xmlDecodePrimitiveCode[ParticipationStatus](d, t)
+				rd.kid(d, 6, true)
+				v, ext, err := xmlDecodePrimitiveCode[ParticipationStatus](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Status = v
 				r.StatusExt = ext
 			case "period":
+				rd.kid(d, 7, true)
 				var v Period
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Period = &v
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }

@@ -185,11 +185,24 @@ func (r *Composition) GetModifierExtensionByURL(url string) *Extension {
 }
 
 // MarshalXML serializes Composition to FHIR-conformant XML.
+//
+// Called by encoding/xml, or by MarshalResourceXML, the element is the root of a
+// document, so it is written in the FHIR namespace; a document that is read back
+// has to be in it. Inside another resource the parent has declared the namespace,
+// and marshalXML is what writes it.
 func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "Composition"
-		start.Name.Space = fhirNamespace
 	}
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
+	}
+	return r.marshalXML(e, start)
+}
+
+// marshalXML writes Composition as the element start names.
+func (r Composition) marshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
@@ -198,7 +211,7 @@ func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	if r.Meta != nil {
-		if err := r.Meta.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "meta"}}); err != nil {
+		if err := r.Meta.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "meta"}}); err != nil {
 			return err
 		}
 	}
@@ -209,7 +222,7 @@ func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	if r.Text != nil {
-		if err := r.Text.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
+		if err := r.Text.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
 			return err
 		}
 	}
@@ -221,17 +234,17 @@ func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		}
 	}
 	for _, item := range r.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
 	if r.Identifier != nil {
-		if err := r.Identifier.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "identifier"}}); err != nil {
+		if err := r.Identifier.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "identifier"}}); err != nil {
 			return err
 		}
 	}
@@ -239,22 +252,22 @@ func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	if r.Type != nil {
-		if err := r.Type.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "type"}}); err != nil {
+		if err := r.Type.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "type"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.Category {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "category"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "category"}}); err != nil {
 			return err
 		}
 	}
 	if r.Subject != nil {
-		if err := r.Subject.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "subject"}}); err != nil {
+		if err := r.Subject.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "subject"}}); err != nil {
 			return err
 		}
 	}
 	if r.Encounter != nil {
-		if err := r.Encounter.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "encounter"}}); err != nil {
+		if err := r.Encounter.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "encounter"}}); err != nil {
 			return err
 		}
 	}
@@ -262,7 +275,7 @@ func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	for _, item := range r.Author {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "author"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "author"}}); err != nil {
 			return err
 		}
 	}
@@ -273,27 +286,27 @@ func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		return err
 	}
 	for _, item := range r.Attester {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "attester"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "attester"}}); err != nil {
 			return err
 		}
 	}
 	if r.Custodian != nil {
-		if err := r.Custodian.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "custodian"}}); err != nil {
+		if err := r.Custodian.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "custodian"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.RelatesTo {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "relatesTo"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "relatesTo"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.Event {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "event"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "event"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range r.Section {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "section"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "section"}}); err != nil {
 			return err
 		}
 	}
@@ -302,7 +315,23 @@ func (r Composition) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 }
 
 // UnmarshalXML deserializes Composition from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *Composition) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads Composition from the element the caller has just pushed on rd.
+func (r *Composition) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	if err := rd.attrs(d, start); err != nil {
+		return err
+	}
+
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -310,160 +339,189 @@ func (r *Composition) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "id":
-				v, _, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 0, true)
+				v, _, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Id = v
 			case "meta":
+				rd.kid(d, 1, true)
 				var v Meta
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Meta = &v
 			case "implicitRules":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 2, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.ImplicitRules = v
 				r.ImplicitRulesExt = ext
 			case "language":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 3, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Language = v
 				r.LanguageExt = ext
 			case "text":
+				rd.kid(d, 4, true)
 				var v Narrative
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Text = &v
 			case "contained":
-				res, err := xmlDecodeContainedResource(d, t)
+				rd.kid(d, 5, false)
+				res, err := xmlDecodeWrappedResource(d, t, rd)
 				if err != nil {
 					return err
 				}
-				if res != nil {
-					r.Contained = append(r.Contained, res)
-				}
+				r.Contained = append(r.Contained, res)
 			case "extension":
+				rd.kid(d, 6, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 7, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "identifier":
+				rd.kid(d, 8, true)
 				var v Identifier
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Identifier = &v
 			case "status":
-				v, ext, err := xmlDecodePrimitiveCode[CompositionStatus](d, t)
+				rd.kid(d, 9, true)
+				v, ext, err := xmlDecodePrimitiveCode[CompositionStatus](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Status = v
 				r.StatusExt = ext
 			case "type":
+				rd.kid(d, 10, true)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Type = &v
 			case "category":
+				rd.kid(d, 11, false)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Category = append(r.Category, v)
 			case "subject":
+				rd.kid(d, 12, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Subject = &v
 			case "encounter":
+				rd.kid(d, 13, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Encounter = &v
 			case "date":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 14, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Date = v
 				r.DateExt = ext
 			case "author":
+				rd.kid(d, 15, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Author = append(r.Author, v)
 			case "title":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 16, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Title = v
 				r.TitleExt = ext
 			case "confidentiality":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 17, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Confidentiality = v
 				r.ConfidentialityExt = ext
 			case "attester":
+				rd.kid(d, 18, false)
 				var v CompositionAttester
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Attester = append(r.Attester, v)
 			case "custodian":
+				rd.kid(d, 19, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Custodian = &v
 			case "relatesTo":
+				rd.kid(d, 20, false)
 				var v CompositionRelatesTo
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.RelatesTo = append(r.RelatesTo, v)
 			case "event":
+				rd.kid(d, 21, false)
 				var v CompositionEvent
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Event = append(r.Event, v)
 			case "section":
+				rd.kid(d, 22, false)
 				var v CompositionSection
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Section = append(r.Section, v)
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -516,24 +574,43 @@ func (r *CompositionAttester) GetModifierExtensionByURL(url string) *Extension {
 }
 
 // MarshalXML serializes CompositionAttester to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b CompositionAttester) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "Composition.attester"
 	}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes CompositionAttester as the element start names.
+func (b CompositionAttester) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "Composition.attester"
+	}
+	var attrs xmlAttrWriter
+	attrs.add("id", b.Id)
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
 
 	for _, item := range b.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
@@ -544,7 +621,7 @@ func (b CompositionAttester) MarshalXML(e *xml.Encoder, start xml.StartElement) 
 		return err
 	}
 	if b.Party != nil {
-		if err := b.Party.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "party"}}); err != nil {
+		if err := b.Party.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "party"}}); err != nil {
 			return err
 		}
 	}
@@ -553,11 +630,30 @@ func (b CompositionAttester) MarshalXML(e *xml.Encoder, start xml.StartElement) 
 }
 
 // UnmarshalXML deserializes CompositionAttester from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *CompositionAttester) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads CompositionAttester from the element the caller has just pushed on rd.
+func (r *CompositionAttester) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+			case "id":
+				v := a.Value
+				r.Id = &v
+				continue
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
 		}
 	}
 
@@ -568,46 +664,59 @@ func (r *CompositionAttester) UnmarshalXML(d *xml.Decoder, start xml.StartElemen
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "extension":
+				rd.kid(d, 1, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 2, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "mode":
-				v, ext, err := xmlDecodePrimitiveCode[CompositionAttestationMode](d, t)
+				rd.kid(d, 3, true)
+				v, ext, err := xmlDecodePrimitiveCode[CompositionAttestationMode](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Mode = v
 				r.ModeExt = ext
 			case "time":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 4, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Time = v
 				r.TimeExt = ext
 			case "party":
+				rd.kid(d, 5, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Party = &v
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -656,39 +765,58 @@ func (r *CompositionEvent) GetModifierExtensionByURL(url string) *Extension {
 }
 
 // MarshalXML serializes CompositionEvent to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b CompositionEvent) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "Composition.event"
 	}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes CompositionEvent as the element start names.
+func (b CompositionEvent) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "Composition.event"
+	}
+	var attrs xmlAttrWriter
+	attrs.add("id", b.Id)
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
 
 	for _, item := range b.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.Code {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "code"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "code"}}); err != nil {
 			return err
 		}
 	}
 	if b.Period != nil {
-		if err := b.Period.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "period"}}); err != nil {
+		if err := b.Period.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "period"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.Detail {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "detail"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "detail"}}); err != nil {
 			return err
 		}
 	}
@@ -697,11 +825,30 @@ func (b CompositionEvent) MarshalXML(e *xml.Encoder, start xml.StartElement) err
 }
 
 // UnmarshalXML deserializes CompositionEvent from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *CompositionEvent) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads CompositionEvent from the element the caller has just pushed on rd.
+func (r *CompositionEvent) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+			case "id":
+				v := a.Value
+				r.Id = &v
+				continue
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
 		}
 	}
 
@@ -712,44 +859,57 @@ func (r *CompositionEvent) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "extension":
+				rd.kid(d, 1, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 2, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "code":
+				rd.kid(d, 3, false)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Code = append(r.Code, v)
 			case "period":
+				rd.kid(d, 4, true)
 				var v Period
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Period = &v
 			case "detail":
+				rd.kid(d, 5, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Detail = append(r.Detail, v)
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -800,24 +960,43 @@ func (r *CompositionRelatesTo) GetModifierExtensionByURL(url string) *Extension 
 }
 
 // MarshalXML serializes CompositionRelatesTo to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b CompositionRelatesTo) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "Composition.relatesTo"
 	}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes CompositionRelatesTo as the element start names.
+func (b CompositionRelatesTo) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "Composition.relatesTo"
+	}
+	var attrs xmlAttrWriter
+	attrs.add("id", b.Id)
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
 
 	for _, item := range b.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
@@ -825,12 +1004,12 @@ func (b CompositionRelatesTo) MarshalXML(e *xml.Encoder, start xml.StartElement)
 		return err
 	}
 	if b.TargetIdentifier != nil {
-		if err := b.TargetIdentifier.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "targetIdentifier"}}); err != nil {
+		if err := b.TargetIdentifier.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "targetIdentifier"}}); err != nil {
 			return err
 		}
 	}
 	if b.TargetReference != nil {
-		if err := b.TargetReference.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "targetReference"}}); err != nil {
+		if err := b.TargetReference.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "targetReference"}}); err != nil {
 			return err
 		}
 	}
@@ -839,11 +1018,30 @@ func (b CompositionRelatesTo) MarshalXML(e *xml.Encoder, start xml.StartElement)
 }
 
 // UnmarshalXML deserializes CompositionRelatesTo from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *CompositionRelatesTo) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads CompositionRelatesTo from the element the caller has just pushed on rd.
+func (r *CompositionRelatesTo) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+			case "id":
+				v := a.Value
+				r.Id = &v
+				continue
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
 		}
 	}
 
@@ -854,45 +1052,58 @@ func (r *CompositionRelatesTo) UnmarshalXML(d *xml.Decoder, start xml.StartEleme
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "extension":
+				rd.kid(d, 1, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 2, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "code":
-				v, ext, err := xmlDecodePrimitiveCode[DocumentRelationshipType](d, t)
+				rd.kid(d, 3, true)
+				v, ext, err := xmlDecodePrimitiveCode[DocumentRelationshipType](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Code = v
 				r.CodeExt = ext
 			case "targetIdentifier":
+				rd.kid(d, 4, true)
 				var v Identifier
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.TargetIdentifier = &v
 			case "targetReference":
+				rd.kid(d, 4, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.TargetReference = &v
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -959,24 +1170,43 @@ func (r *CompositionSection) GetModifierExtensionByURL(url string) *Extension {
 }
 
 // MarshalXML serializes CompositionSection to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b CompositionSection) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "Composition.section"
 	}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes CompositionSection as the element start names.
+func (b CompositionSection) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "Composition.section"
+	}
+	var attrs xmlAttrWriter
+	attrs.add("id", b.Id)
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
 
 	for _, item := range b.Extension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "extension"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.ModifierExtension {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "modifierExtension"}}); err != nil {
 			return err
 		}
 	}
@@ -984,22 +1214,22 @@ func (b CompositionSection) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 		return err
 	}
 	if b.Code != nil {
-		if err := b.Code.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "code"}}); err != nil {
+		if err := b.Code.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "code"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.Author {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "author"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "author"}}); err != nil {
 			return err
 		}
 	}
 	if b.Focus != nil {
-		if err := b.Focus.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "focus"}}); err != nil {
+		if err := b.Focus.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "focus"}}); err != nil {
 			return err
 		}
 	}
 	if b.Text != nil {
-		if err := b.Text.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
+		if err := b.Text.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "text"}}); err != nil {
 			return err
 		}
 	}
@@ -1007,22 +1237,22 @@ func (b CompositionSection) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 		return err
 	}
 	if b.OrderedBy != nil {
-		if err := b.OrderedBy.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "orderedBy"}}); err != nil {
+		if err := b.OrderedBy.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "orderedBy"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.Entry {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "entry"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "entry"}}); err != nil {
 			return err
 		}
 	}
 	if b.EmptyReason != nil {
-		if err := b.EmptyReason.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "emptyReason"}}); err != nil {
+		if err := b.EmptyReason.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "emptyReason"}}); err != nil {
 			return err
 		}
 	}
 	for _, item := range b.Section {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "section"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "section"}}); err != nil {
 			return err
 		}
 	}
@@ -1031,11 +1261,30 @@ func (b CompositionSection) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 }
 
 // UnmarshalXML deserializes CompositionSection from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
 func (r *CompositionSection) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads CompositionSection from the element the caller has just pushed on rd.
+func (r *CompositionSection) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+			case "id":
+				v := a.Value
+				r.Id = &v
+				continue
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
 		}
 	}
 
@@ -1046,88 +1295,108 @@ func (r *CompositionSection) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if err := rd.push(d, t, ""); err != nil {
+				return err
+			}
 			switch t.Name.Local {
 			case "extension":
+				rd.kid(d, 1, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Extension = append(r.Extension, v)
 			case "modifierExtension":
+				rd.kid(d, 2, false)
 				var v Extension
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.ModifierExtension = append(r.ModifierExtension, v)
 			case "title":
-				v, ext, err := xmlDecodePrimitiveString(d, t)
+				rd.kid(d, 3, true)
+				v, ext, err := xmlDecodePrimitiveString(d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Title = v
 				r.TitleExt = ext
 			case "code":
+				rd.kid(d, 4, true)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Code = &v
 			case "author":
+				rd.kid(d, 5, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Author = append(r.Author, v)
 			case "focus":
+				rd.kid(d, 6, true)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Focus = &v
 			case "text":
+				rd.kid(d, 7, true)
 				var v Narrative
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Text = &v
 			case "mode":
-				v, ext, err := xmlDecodePrimitiveCode[ListMode](d, t)
+				rd.kid(d, 8, true)
+				v, ext, err := xmlDecodePrimitiveCode[ListMode](d, t, rd)
 				if err != nil {
 					return err
 				}
 				r.Mode = v
 				r.ModeExt = ext
 			case "orderedBy":
+				rd.kid(d, 9, true)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.OrderedBy = &v
 			case "entry":
+				rd.kid(d, 10, false)
 				var v Reference
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Entry = append(r.Entry, v)
 			case "emptyReason":
+				rd.kid(d, 11, true)
 				var v CodeableConcept
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.EmptyReason = &v
 			case "section":
+				rd.kid(d, 12, false)
 				var v CompositionSection
-				if err := v.UnmarshalXML(d, t); err != nil {
+				if err := v.decodeXML(d, t, rd); err != nil {
 					return err
 				}
 				r.Section = append(r.Section, v)
 			default:
-				if err := d.Skip(); err != nil {
+				if err := rd.unknown(d, t); err != nil {
 					return err
 				}
 			}
+			rd.pop()
 		case xml.EndElement:
 			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
 		}
 	}
 }

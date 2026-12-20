@@ -1,0 +1,206 @@
+{{- /* The XML reader of one generated type: a resource, a datatype or a backbone
+       element. Shared, so that the four places that read one cannot drift apart.
+
+       What is decided here comes from the definition and from nothing written in
+       this file: which properties are attributes (XMLAttr: representation
+       xmlAttr), the rank of each element among its siblings (XMLRank), which one
+       is typed xhtml, and which hold a resource. */ -}}
+{{define "xmlDecode"}}
+{{- $t := . -}}
+{{- $xhtml := xhtmlChildName . -}}
+{{- $compat := unwrappedResourceField . -}}
+// UnmarshalXML deserializes {{.Name}} from FHIR-conformant XML.
+//
+// It is what encoding/xml calls, and sees one element: the checks of a document
+// as a whole belong to UnmarshalResourceXML.
+func (r *{{.Name}}) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	rd := newXMLReader()
+	if err := rd.push(d, start, ""); err != nil {
+		return err
+	}
+	return r.decodeXML(d, start, rd)
+}
+
+// decodeXML reads {{.Name}} from the element the caller has just pushed on rd.
+func (r *{{.Name}}) decodeXML(d *xml.Decoder, start xml.StartElement, rd *xmlReader) error {
+{{- if hasXMLAttr .}}
+	for _, a := range start.Attr {
+		if a.Name.Space == "" {
+			switch a.Name.Local {
+{{- range .Properties}}
+{{- if .XMLAttr}}
+			case "{{.JSONName}}":
+				v := a.Value
+				r.{{.Name}} = &v
+				continue
+{{- end}}
+{{- end}}
+			}
+		}
+		if err := rd.attr(d, a); err != nil {
+			return err
+		}
+	}
+{{- else}}
+	if err := rd.attrs(d, start); err != nil {
+		return err
+	}
+{{- end}}
+{{- if $compat}}
+	// Whether the resource arrived inside its wrapper or without it: a field holds
+	// exactly one, in whichever form (E6).
+	var wrapped, unwrapped bool
+{{- end}}
+
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if err := rd.push(d, t, "{{$xhtml}}"); err != nil {
+				return err
+			}
+			switch t.Name.Local {
+{{- range .Properties}}
+{{- if or (isExtField .) .XMLAttr}}{{continue}}{{end}}
+{{- if eq .FHIRType "Resource"}}
+			case "{{.JSONName}}":
+{{- if and (not .IsArray) $compat (eq .Name $compat.Name)}}
+				// The conflict with the same resource written without its wrapper is
+				// found on entering the wrapper, before anything in it is read.
+				if unwrapped {
+					return rd.errOneResource(t.Name.Local, "the resource is also written without it")
+				}
+{{- end}}
+				rd.kid(d, {{.XMLRank}}, {{not .IsArray}})
+				res, err := xmlDecodeWrappedResource(d, t, rd)
+				if err != nil {
+					return err
+				}
+{{- if .IsArray}}
+				r.{{.Name}} = append(r.{{.Name}}, res)
+{{- else if and $compat (eq .Name $compat.Name)}}
+				wrapped = true
+				r.{{.Name}} = res
+{{- else}}
+				r.{{.Name}} = res
+{{- end}}
+{{- else if and (eq .FHIRType "xhtml") (not .IsArray)}}
+			case "{{.JSONName}}":
+				rd.kid(d, {{.XMLRank}}, true)
+				v, err := xmlDecodeRawXHTML(d, t, rd)
+				if err != nil {
+					return err
+				}
+				r.{{.Name}} = v
+{{- else if and .IsPrimitive (not .IsArray)}}
+			case "{{.JSONName}}":
+				rd.kid(d, {{.XMLRank}}, true)
+				v, ext, err := {{xmlPrimitiveDecodeFunc .GoType}}(d, t, rd)
+				if err != nil {
+					return err
+				}
+				r.{{.Name}} = v
+{{- if and .HasExtension (not (and .IsChoice .IsArray))}}
+				r.{{.Name}}Ext = ext
+{{- else}}
+				_ = ext
+{{- end}}
+{{- /* Primitive arrays. Both slices grow together, so slot i of one lines up
+       with slot i of the other — which is the whole contract of the parallel
+       _field array. Appending only the value would shift every later extension
+       onto the wrong element. */ -}}
+{{- else if and .IsPrimitive .IsArray}}
+			case "{{.JSONName}}":
+				rd.kid(d, {{.XMLRank}}, false)
+				v, ext, err := {{xmlPrimitiveDecodeFunc (elemType .GoType)}}(d, t, rd)
+				if err != nil {
+					return err
+				}
+				// nil is meaningful here: it is a positional slot with no value.
+				r.{{.Name}} = append(r.{{.Name}}, v)
+{{- if and .HasExtension (not .IsChoice)}}
+				r.{{.Name}}Ext = appendExtSlot(r.{{.Name}}Ext, ext, len(r.{{.Name}}))
+{{- else}}
+				_ = ext
+{{- end}}
+{{- /* An element typed by a FHIRPath System type that is not an attribute is
+       Resource.id: a string in the element's value attribute. */ -}}
+{{- else if and .SystemType (not .IsArray)}}
+			case "{{.JSONName}}":
+				rd.kid(d, {{.XMLRank}}, true)
+				v, _, err := {{xmlPrimitiveDecodeFunc .GoType}}(d, t, rd)
+				if err != nil {
+					return err
+				}
+				r.{{.Name}} = v
+{{- else if .IsArray}}
+			case "{{.JSONName}}":
+				rd.kid(d, {{.XMLRank}}, false)
+				var v {{elemType .GoType}}
+				if err := v.decodeXML(d, t, rd); err != nil {
+					return err
+				}
+				r.{{.Name}} = append(r.{{.Name}}, v)
+{{- else if .IsPointer}}
+			case "{{.JSONName}}":
+				rd.kid(d, {{.XMLRank}}, true)
+				var v {{derefType .GoType}}
+				if err := v.decodeXML(d, t, rd); err != nil {
+					return err
+				}
+				r.{{.Name}} = &v
+{{- else}}
+			case "{{.JSONName}}":
+				rd.kid(d, {{.XMLRank}}, true)
+				if err := r.{{.Name}}.decodeXML(d, t, rd); err != nil {
+					return err
+				}
+{{- end}}
+{{- end}}
+			default:
+{{- if $compat}}
+				// The resource written without its wrapper, which is what this
+				// library used to emit. Kept so documents it already persisted still
+				// read back, with a finding.
+				if IsKnownResourceType(t.Name.Local) {
+					if wrapped || unwrapped {
+						return rd.errOneResource("{{$compat.JSONName}}", "<"+t.Name.Local+"> is a second resource for it")
+					}
+					unwrapped = true
+					// It takes the place of the wrapper in the order of the definition.
+					rd.kid(d, {{$compat.XMLRank}}, true)
+					rd.unwrapped(d, t)
+					res, err := xmlDecodeInlineResource(d, t, rd)
+					if err != nil {
+						return err
+					}
+					r.{{$compat.Name}} = res
+				} else if err := rd.unknown(d, t); err != nil {
+					return err
+				}
+{{- else}}
+				if err := rd.unknown(d, t); err != nil {
+					return err
+				}
+{{- end}}
+			}
+			rd.pop()
+		case xml.EndElement:
+{{- range .Properties}}
+{{- if and .IsPrimitive .IsArray .HasExtension (not .IsChoice)}}
+			r.{{.Name}}Ext = alignExtSlots(r.{{.Name}}Ext, len(r.{{.Name}}))
+{{- end}}
+{{- end}}
+			return nil
+		default:
+			if err := rd.misc(d, tok, false); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+{{end}}

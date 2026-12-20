@@ -263,6 +263,10 @@ func isGoIdentifier(s string) bool {
 	return true
 }
 
+// fhirPathSystemPrefix starts the code of an element typed by a FHIRPath System
+// type.
+const fhirPathSystemPrefix = "http://hl7.org/fhirpath/System."
+
 // AnalyzedType represents a fully analyzed type ready for code generation.
 type AnalyzedType struct {
 	Name           string             // Go type name (PascalCase)
@@ -298,6 +302,17 @@ type AnalyzedProperty struct {
 	IsSummary      bool     // Whether this field is marked as isSummary in FHIR spec
 	TargetTypes    []string // For Reference/canonical types: allowed target resource type names
 	ContentRef     string   // For contentReference properties: the target FHIR path (e.g., "Questionnaire.item")
+	// XMLAttr reports that the definition writes the element as an XML attribute
+	// (representation xmlAttr): Element.id, Extension.url.
+	XMLAttr bool
+	// XMLRank is the position of the element among its siblings in the type's
+	// snapshot, inherited elements included; the variants of a choice share one.
+	// FHIR XML requires the elements in this order (xml.html §2.6.1).
+	XMLRank int
+	// SystemType reports that the element's type is a FHIRPath System type, which
+	// is how the definitions write Resource.id and the id of every element; the
+	// FHIR type is in the structuredefinition-fhir-type extension.
+	SystemType bool
 }
 
 // AnalyzedBinding represents a value set binding.
@@ -343,6 +358,7 @@ func (a *Analyzer) Analyze(sd *parser.StructureDefinition) (*AnalyzedType, error
 	}
 
 	// Skip the root element (first element is always the type itself)
+	rank := 0
 	for i := 1; i < len(elements); i++ {
 		elem := elements[i]
 
@@ -360,6 +376,8 @@ func (a *Analyzer) Analyze(sd *parser.StructureDefinition) (*AnalyzedType, error
 		if err != nil {
 			return nil, fmt.Errorf("failed to analyze element %s: %w", elem.Path, err)
 		}
+		markXML(props, &elem, rank)
+		rank++
 		analyzed.Properties = append(analyzed.Properties, props...)
 	}
 
@@ -402,6 +420,7 @@ func (a *Analyzer) extractBackboneElements(sd *parser.StructureDefinition) []*An
 	}
 
 	// Second pass: assign properties to backbone types
+	ranks := make(map[string]int, len(backboneMap))
 	for _, elem := range elements {
 		if elem.SliceName != "" {
 			continue
@@ -427,6 +446,9 @@ func (a *Analyzer) extractBackboneElements(sd *parser.StructureDefinition) []*An
 
 		// Create the property
 		fieldName := suffix
+		rank := ranks[parentPath]
+		ranks[parentPath]++
+		first := len(backbone.Properties)
 		switch {
 		case elem.IsChoiceType():
 			//nolint:errcheck // Choice type analysis errors are non-fatal; skip on error
@@ -481,6 +503,7 @@ func (a *Analyzer) extractBackboneElements(sd *parser.StructureDefinition) []*An
 			prop := a.createProperty(&elem, fieldName, elem.Type[0])
 			backbone.Properties = append(backbone.Properties, prop)
 		}
+		markXML(backbone.Properties[first:], &elem, rank)
 	}
 
 	// Convert map to slice
@@ -490,6 +513,17 @@ func (a *Analyzer) extractBackboneElements(sd *parser.StructureDefinition) []*An
 	}
 
 	return backbones
+}
+
+// markXML records on the properties an element produced what the definition says
+// about their XML form: whether it is an attribute, and its position among the
+// siblings (see AnalyzedProperty.XMLRank).
+func markXML(props []AnalyzedProperty, elem *parser.ElementDefinition, rank int) {
+	attr := elem.HasRepresentation(parser.RepresentationXMLAttr)
+	for i := range props {
+		props[i].XMLAttr = attr
+		props[i].XMLRank = rank
+	}
 }
 
 // getBackboneTypeName generates a Go type name for a backbone element path.
@@ -818,6 +852,7 @@ func (a *Analyzer) createProperty(elem *parser.ElementDefinition, fieldName stri
 		FHIRType:     typeName,
 		HasExtension: isPrimitive,
 		IsSummary:    elem.IsSummary,
+		SystemType:   strings.HasPrefix(typeName, fhirPathSystemPrefix),
 	}
 
 	if (typeRef.Code == "Reference" || typeRef.Code == "canonical") && len(typeRef.TargetProfile) > 0 {

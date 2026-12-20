@@ -213,23 +213,38 @@ func (b *{{.Name}}) UnmarshalJSON(data []byte) error {
 {{range .Types}}
 {{- $typeName := .Name -}}
 // MarshalXML serializes {{.Name}} to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (d {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "{{.FHIRName}}"
 	}
-{{- /* On datatypes, "id" is an XML attribute, not a child element */ -}}
-{{- if hasIdField .}}
-	if d.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *d.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
-{{- end}}
-{{- /* On Extension, "url" is an XML attribute. It is a pointer like every other
-       non-repeating field: required-ness is a validator's business, and a value
-       field only meant an unset Extension emitted url="" rather than nothing. */ -}}
-{{- if eq .Name "Extension"}}
-	if d.Url != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "url"}, Value: *d.Url})
+	return d.marshalXML(e, start)
+}
+
+// marshalXML writes {{.Name}} as the element start names.
+func (d {{.Name}}) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "{{.FHIRName}}"
 	}
+{{- /* What the definition writes as an XML attribute (representation xmlAttr) is
+       one, and not a child element: id on every type, url on Extension. A value
+       that XML cannot carry is an error and not a silent U+FFFD. */ -}}
+{{- if hasXMLAttr .}}
+	var attrs xmlAttrWriter
+{{- range .Properties}}{{if .XMLAttr}}
+	attrs.add("{{.JSONName}}", d.{{.Name}})
+{{- end}}{{end}}
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 {{- end}}
 {{- if hasXHTML .}}
 	// The element carries xhtml, which the encoder cannot write as given. The
@@ -244,14 +259,18 @@ func (d {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	}
 {{- end}}
 {{range .Properties}}
-{{- /* Skip id - already handled as XML attribute above */ -}}
-{{- if eq .JSONName "id"}}{{continue}}{{end}}
-{{- /* Skip url on Extension - already handled as XML attribute above */ -}}
-{{- if and (eq .JSONName "url") (eq $typeName "Extension")}}{{continue}}{{end}}
+{{- /* Skip the attributes - already handled above */ -}}
+{{- if .XMLAttr}}{{continue}}{{end}}
 {{- /* Skip _field extension companions - consumed by their parent primitive */ -}}
 {{- if isExtField . }}{{continue}}{{end}}
+{{- /* An element typed by a FHIRPath System type that is not an attribute is the
+       id of a resource: written as a string. */ -}}
+{{- if and .SystemType (not .XMLAttr)}}
+	if err := xmlEncodePrimitiveString(e, "{{.JSONName}}", d.{{.Name}}, nil); err != nil {
+		return err
+	}
 {{- /* Contained resources (MetadataResource and similar) */ -}}
-{{- if eq .JSONName "contained"}}
+{{- else if eq .FHIRType "Resource"}}
 	for _, c := range d.Contained {
 		if c != nil {
 			if err := xmlEncodeContainedResource(e, c); err != nil {
@@ -284,20 +303,20 @@ func (d {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 {{- /* Complex type arrays */ -}}
 {{- else if .IsArray}}
 	for _, item := range d.{{.Name}} {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
 			return err
 		}
 	}
 {{- /* Complex type pointers */ -}}
 {{- else if .IsPointer}}
 	if d.{{.Name}} != nil {
-		if err := d.{{.Name}}.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
+		if err := d.{{.Name}}.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
 			return err
 		}
 	}
 {{- /* Complex type required (non-pointer) */ -}}
 {{- else}}
-	if err := d.{{.Name}}.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
+	if err := d.{{.Name}}.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
 		return err
 	}
 {{- end}}
@@ -314,15 +333,35 @@ func (d {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 
 {{range .Backbones}}
 // MarshalXML serializes {{.Name}} to FHIR-conformant XML.
+//
+// Called by encoding/xml, the element is the root of what is written, so it is in
+// the FHIR namespace, as a document that is read back has to be. Inside another
+// element the parent has declared it, and marshalXML is what writes it.
 func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if start.Name.Local == "" {
 		start.Name.Local = "{{.FHIRName}}"
 	}
-{{- /* On backbone elements, "id" is an XML attribute, not a child element */ -}}
-{{- if hasIdField .}}
-	if b.Id != nil {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: *b.Id})
+	start, err := xmlRootStart(start)
+	if err != nil {
+		return err
 	}
+	return b.marshalXML(e, start)
+}
+
+// marshalXML writes {{.Name}} as the element start names.
+func (b {{.Name}}) marshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if start.Name.Local == "" {
+		start.Name.Local = "{{.FHIRName}}"
+	}
+{{- if hasXMLAttr .}}
+	var attrs xmlAttrWriter
+{{- range .Properties}}{{if .XMLAttr}}
+	attrs.add("{{.JSONName}}", b.{{.Name}})
+{{- end}}{{end}}
+	if attrs.err != nil {
+		return attrs.err
+	}
+	start.Attr = append(start.Attr, attrs.list...)
 {{- end}}
 {{- if hasXHTML .}}
 	// The element carries xhtml, which the encoder cannot write as given. The
@@ -337,7 +376,7 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	}
 {{- end}}
 {{range .Properties}}
-{{- if eq .JSONName "id"}}{{continue}}{{end}}
+{{- if .XMLAttr}}{{continue}}{{end}}
 {{- if isExtField . }}{{continue}}{{end}}
 {{- if eq .GoType "Resource"}}
 	if b.{{.Name}} != nil {
@@ -359,18 +398,18 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	}
 {{- else if .IsArray}}
 	for _, item := range b.{{.Name}} {
-		if err := item.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
+		if err := item.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
 			return err
 		}
 	}
 {{- else if .IsPointer}}
 	if b.{{.Name}} != nil {
-		if err := b.{{.Name}}.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
+		if err := b.{{.Name}}.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
 			return err
 		}
 	}
 {{- else}}
-	if err := b.{{.Name}}.MarshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
+	if err := b.{{.Name}}.marshalXML(e, xml.StartElement{Name: xml.Name{Local: "{{.JSONName}}"}}); err != nil {
 		return err
 	}
 {{- end}}
@@ -386,136 +425,7 @@ func (b {{.Name}}) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 // =============================================================================
 
 {{range .Types}}
-{{- $typeName := .Name -}}
-// UnmarshalXML deserializes {{.Name}} from FHIR-conformant XML.
-func (r *{{.Name}}) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) error {
-{{- /* On datatypes, "id" is an XML attribute */ -}}
-{{- if hasIdField .}}
-	for _, attr := range start.Attr {
-{{- if eq .Name "Extension"}}
-		switch attr.Name.Local {
-		case "id":
-			v := attr.Value
-			r.Id = &v
-		case "url":
-			u := attr.Value
-			r.Url = &u
-		}
-{{- else}}
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
-		}
-{{- end}}
-	}
-{{- end}}
-
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-{{- range .Properties}}
-{{- if eq .JSONName "id"}}{{continue}}{{end}}
-{{- if and (eq .JSONName "url") (eq $typeName "Extension")}}{{continue}}{{end}}
-{{- if isExtField . }}{{continue}}{{end}}
-{{- if eq .JSONName "contained"}}
-			case "contained":
-				res, err := xmlDecodeContainedResource(dec, t)
-				if err != nil {
-					return err
-				}
-				if res != nil {
-					r.Contained = append(r.Contained, res)
-				}
-{{- else if and (eq .FHIRType "xhtml") (not .IsArray)}}
-			case "{{.JSONName}}":
-				v, err := xmlDecodeRawXHTML(dec, t)
-				if err != nil {
-					return err
-				}
-				r.{{.Name}} = v
-{{- else if and .IsPrimitive (not .IsArray)}}
-			case "{{.JSONName}}":
-				v, ext, err := {{xmlPrimitiveDecodeFunc .GoType}}(dec, t)
-				if err != nil {
-					return err
-				}
-				r.{{.Name}} = v
-{{- if and .HasExtension (not (and .IsChoice .IsArray))}}
-				r.{{.Name}}Ext = ext
-{{- else}}
-				_ = ext
-{{- end}}
-{{- else if and .IsPrimitive .IsArray}}
-			case "{{.JSONName}}":
-				v, ext, err := {{xmlPrimitiveDecodeFunc (elemType .GoType)}}(dec, t)
-				if err != nil {
-					return err
-				}
-				// nil is meaningful here: it is a positional slot with no value.
-				r.{{.Name}} = append(r.{{.Name}}, v)
-{{- if and .HasExtension (not .IsChoice)}}
-				r.{{.Name}}Ext = appendExtSlot(r.{{.Name}}Ext, ext, len(r.{{.Name}}))
-{{- else}}
-				_ = ext
-{{- end}}
-{{- else if eq .GoType "Resource"}}
-{{- /* Handled via inline resource in default branch - skip here */ -}}
-{{- else if .IsArray}}
-			case "{{.JSONName}}":
-				var v {{elemType .GoType}}
-				if err := v.UnmarshalXML(dec, t); err != nil {
-					return err
-				}
-				r.{{.Name}} = append(r.{{.Name}}, v)
-{{- else if .IsPointer}}
-			case "{{.JSONName}}":
-				var v {{derefType .GoType}}
-				if err := v.UnmarshalXML(dec, t); err != nil {
-					return err
-				}
-				r.{{.Name}} = &v
-{{- else}}
-			case "{{.JSONName}}":
-				if err := r.{{.Name}}.UnmarshalXML(dec, t); err != nil {
-					return err
-				}
-{{- end}}
-{{- end}}
-			default:
-{{- if hasResourceField .}}
-				if IsKnownResourceType(t.Name.Local) {
-					res, err := xmlDecodeInlineResource(dec, t)
-					if err != nil {
-						return err
-					}
-					r.{{resourceFieldName .}} = res
-				} else {
-					if err := dec.Skip(); err != nil {
-						return err
-					}
-				}
-{{- else}}
-				if err := dec.Skip(); err != nil {
-					return err
-				}
-{{- end}}
-			}
-		case xml.EndElement:
-{{- range .Properties}}
-{{- if and .IsPrimitive .IsArray .HasExtension (not .IsChoice)}}
-			r.{{.Name}}Ext = alignExtSlots(r.{{.Name}}Ext, len(r.{{.Name}}))
-{{- end}}
-{{- end}}
-			return nil
-		}
-	}
-}
-
+{{template "xmlDecode" .}}
 {{end}}
 
 // =============================================================================
@@ -523,121 +433,5 @@ func (r *{{.Name}}) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) error
 // =============================================================================
 
 {{range .Backbones}}
-// UnmarshalXML deserializes {{.Name}} from FHIR-conformant XML.
-func (r *{{.Name}}) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-{{- if hasIdField .}}
-	for _, attr := range start.Attr {
-		if attr.Name.Local == "id" {
-			v := attr.Value
-			r.Id = &v
-		}
-	}
-{{- end}}
-
-	for {
-		tok, err := d.Token()
-		if err != nil {
-			return err
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-{{- range .Properties}}
-{{- if eq .JSONName "id"}}{{continue}}{{end}}
-{{- if isExtField . }}{{continue}}{{end}}
-{{- if eq .GoType "Resource"}}
-{{- else if and (eq .FHIRType "xhtml") (not .IsArray)}}
-			case "{{.JSONName}}":
-				v, err := xmlDecodeRawXHTML(d, t)
-				if err != nil {
-					return err
-				}
-				r.{{.Name}} = v
-{{- else if and .IsPrimitive (not .IsArray)}}
-			case "{{.JSONName}}":
-				v, ext, err := {{xmlPrimitiveDecodeFunc .GoType}}(d, t)
-				if err != nil {
-					return err
-				}
-				r.{{.Name}} = v
-{{- if and .HasExtension (not (and .IsChoice .IsArray))}}
-				r.{{.Name}}Ext = ext
-{{- else}}
-				_ = ext
-{{- end}}
-{{- else if and .IsPrimitive .IsArray}}
-			case "{{.JSONName}}":
-				v, ext, err := {{xmlPrimitiveDecodeFunc (elemType .GoType)}}(d, t)
-				if err != nil {
-					return err
-				}
-				// nil is meaningful here: it is a positional slot with no value.
-				r.{{.Name}} = append(r.{{.Name}}, v)
-{{- if and .HasExtension (not .IsChoice)}}
-				r.{{.Name}}Ext = appendExtSlot(r.{{.Name}}Ext, ext, len(r.{{.Name}}))
-{{- else}}
-				_ = ext
-{{- end}}
-{{- else if .IsArray}}
-			case "{{.JSONName}}":
-				var v {{elemType .GoType}}
-				if err := v.UnmarshalXML(d, t); err != nil {
-					return err
-				}
-				r.{{.Name}} = append(r.{{.Name}}, v)
-{{- else if .IsPointer}}
-			case "{{.JSONName}}":
-				var v {{derefType .GoType}}
-				if err := v.UnmarshalXML(d, t); err != nil {
-					return err
-				}
-				r.{{.Name}} = &v
-{{- else}}
-			case "{{.JSONName}}":
-				if err := r.{{.Name}}.UnmarshalXML(d, t); err != nil {
-					return err
-				}
-{{- end}}
-{{- end}}
-{{- if hasResourceField .}}
-			case "{{resourceFieldJSONName .}}":
-				// FHIR wraps a resource-valued element: <resource><Patient>…
-				res, err := xmlDecodeWrappedResource(d, t)
-				if err != nil {
-					return err
-				}
-				r.{{resourceFieldName .}} = res
-{{- end}}
-			default:
-{{- if hasResourceField .}}
-				// Unwrapped form, which is what this library used to emit. Kept so
-				// documents it already persisted still read back.
-				if IsKnownResourceType(t.Name.Local) {
-					res, err := xmlDecodeInlineResource(d, t)
-					if err != nil {
-						return err
-					}
-					r.{{resourceFieldName .}} = res
-				} else {
-					if err := d.Skip(); err != nil {
-						return err
-					}
-				}
-{{- else}}
-				if err := d.Skip(); err != nil {
-					return err
-				}
-{{- end}}
-			}
-		case xml.EndElement:
-{{- range .Properties}}
-{{- if and .IsPrimitive .IsArray .HasExtension (not .IsChoice)}}
-			r.{{.Name}}Ext = alignExtSlots(r.{{.Name}}Ext, len(r.{{.Name}}))
-{{- end}}
-{{- end}}
-			return nil
-		}
-	}
-}
-
+{{template "xmlDecode" .}}
 {{end}}

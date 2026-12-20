@@ -167,7 +167,7 @@ func TestXMLUnknownResourceInEveryVersion(t *testing.T) {
 // as the one way the capture differed from the JSON one.
 func TestXMLCaptureKeepsEmptyElementForm(t *testing.T) {
 	const doc = `<?xml version="1.0"?><Nonesuch xmlns="http://hl7.org/fhir">` +
-		`<empty></empty><self/><text>kept</text></Nonesuch>`
+		`<empty></empty><self/><text value="kept"/></Nonesuch>`
 
 	res, err := r4.UnmarshalResourceXML([]byte(doc))
 	if err != nil {
@@ -178,7 +178,9 @@ func TestXMLCaptureKeepsEmptyElementForm(t *testing.T) {
 		t.Fatalf("got %T", res)
 	}
 
-	// Every member and its content survives, spelled as it was.
+	// Every member and its content survives, spelled as it was. The kept value is
+	// an attribute: text inside a FHIR element is not allowed (xml.html §2.6.1,
+	// plan 002 E5), also in the content of an unknown resource.
 	for _, want := range []string{"<empty></empty>", "<self/>", "kept"} {
 		if !strings.Contains(u.RawXML, want) {
 			t.Errorf("%s did not survive the capture: %s", want, u.RawXML)

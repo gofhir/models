@@ -1,0 +1,34 @@
+# Mutaciones de produccion del 002, 19-12-2026. Copia del repo, plantillas mutadas, 'go run . r4', luego go test -run 'XML|Oracle/r4' -failfast (sin /r4 si sobrevive).
+# Columnas: id, mutacion, resultado, primer test que falla, tiempo. Total 861 s + 71 s (M03b/M03d reejecutadas con el desambiguador).
+# SOBREVIVE M03c: sin la directiva en xmlNormalizeRaw, RawXML '<!DOCTYPE x><Foo xmlns="..."><a/></Foo>' se escribe sin error y la directiva se pierde. Hueco de test (falta un caso 'doctype antes de la raiz' en xml_writer_rigor_test.go); no es equivalente.
+M01	quitar el chequeo del namespace	KILLED	[filtered r4] --- FAIL: TestXMLRuleE1Namespace (0.00s)	29s
+M02	aceptar el namespace xsi	KILLED	[filtered r4] --- FAIL: TestXMLRuleE2XSI (0.00s)	30s
+M03a	no ver la Directive (dentro de un elemento)	KILLED	[filtered r4] --- FAIL: TestXMLRuleE3Directive (0.00s)	31s
+M03c	no ver la Directive (RawXML al escribir)	SURVIVED		167s
+M03d	no ver la Directive (captura de UnknownResource)	KILLED	[filtered r4] --- FAIL: TestXMLRuleE3Directive (0.00s)	34s
+M04	aceptar texto después de la raíz	KILLED	[filtered r4] --- FAIL: TestXMLRuleE4OutsideTheRoot (0.00s)	31s
+M05	aceptar texto en un complejo	KILLED	[filtered r4] --- FAIL: TestXMLRuleE5Text (0.00s)	31s
+M06	quedarse con el primer recurso de un envoltorio	KILLED	[filtered r4] --- FAIL: TestXMLRuleE6OneResourcePerWrapper (0.00s)	31s
+M07a	no informar los elementos desconocidos	KILLED	[filtered r4] --- FAIL: TestXMLRuleE1Namespace (0.00s)	30s
+M07b	no informar los atributos desconocidos	KILLED	[filtered r4] --- FAIL: TestXMLFindings (0.00s)	31s
+M08	correr en uno el índice de la ruta	KILLED	[filtered r4] --- FAIL: TestXMLRuleE1Namespace (0.00s)	31s
+M09	comparar el orden con <=	KILLED	[filtered r4] --- FAIL: TestXMLFindings (0.00s)	30s
+M10a	tratar un arreglo de primitivos como singleton	KILLED	[filtered r4] --- FAIL: TestXMLReportCorpus (0.05s)	30s
+M10b	tratar un arreglo de complejos como singleton	KILLED	[filtered r4] --- FAIL: TestXMLFindings (0.00s)	32s
+M11	escribir sin el chequeo de Char	KILLED	[filtered r4] --- FAIL: TestNarrativeXMLToJSONErrors (0.00s)	9s
+M12	volver a ErrJSONTooNested	KILLED	[filtered r4] --- FAIL: TestXMLRuleE8Nesting (0.00s)	29s
+M13	agrupar mal las variantes de una elección (rangos distintos)	KILLED	[filtered r4] --- FAIL: TestXMLFindings (0.00s)	32s
+M14	perder el rango heredado (extension después de los propios)	KILLED	[filtered r4] --- FAIL: TestXMLFindings (0.00s)	31s
+M15	aceptar un envoltorio vacío	KILLED	[filtered r4] --- FAIL: TestXMLRuleE6OneResourcePerWrapper (0.00s)	32s
+M16	usar d.Skip() en vez del consumo con chequeo	KILLED	[filtered r4] --- FAIL: TestXMLRuleE1Namespace (0.00s)	31s
+M17a	XHTML por representation del elemento (plantilla de lectura)	KILLED	[filtered r4] --- FAIL: TestNarrativeXMLToJSON (0.00s)	9s
+M17b	XHTML por representation del elemento (raíz xhtmlChildName)	KILLED	[filtered r4] --- FAIL: TestNarrativeXMLToJSON (0.00s)	8s
+M18	no comparar Type con la raíz al escribir un UnknownResource	KILLED	[filtered r4] --- FAIL: TestXMLWriteUnknownResourceRawXML (0.00s)	83s
+M19	reconocer un atributo por nombre local	KILLED	[filtered r4] --- FAIL: TestXMLFindings (0.00s)	31s
+M20	volver a bytes.TrimSpace	KILLED	[filtered r4] --- FAIL: TestXMLRuleE4OutsideTheRoot (0.00s)	29s
+TOTAL				861s
+
+19-12-2026, Opus: M03c sobrevivía porque no había un caso con DOCTYPE fuera de la raíz al escribir
+un UnknownResource. Se agregaron los casos doctype-before-the-root y doctype-after-the-root en
+TestXMLWriteUnknownResourceRawXML. Con la mutación M03c aplicada a r4/xml_helpers.go, el test falla
+(doctype-before-the-root, en los tres caminos de escritura): M03c muerta. 25 de 25 muertas.

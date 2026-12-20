@@ -69,6 +69,10 @@ type ElementDefinition struct {
 	MaxLength        *int             `json:"maxLength,omitempty"`
 	Condition        []string         `json:"condition,omitempty"`
 	Mapping          []ElementMapping `json:"mapping,omitempty"`
+	// Representation says how the element is written in XML: "xmlAttr" for an
+	// attribute, "xhtml" for XHTML content, and so on. Absent means an ordinary
+	// element.
+	Representation []string `json:"representation,omitempty"`
 }
 
 // Base contains information about the base element this is derived from.
@@ -379,6 +383,20 @@ func (sd *StructureDefinition) GetElements() []ElementDefinition {
 		return sd.Differential.Element
 	}
 	return nil
+}
+
+// RepresentationXMLAttr is the representation of an element written as an XML
+// attribute (ElementDefinition.representation, FHIR XML §2.6.1).
+const RepresentationXMLAttr = "xmlAttr"
+
+// HasRepresentation reports whether the element declares the given representation.
+func (ed *ElementDefinition) HasRepresentation(rep string) bool {
+	for _, r := range ed.Representation {
+		if r == rep {
+			return true
+		}
+	}
+	return false
 }
 
 // IsChoiceType returns true if this element is a choice type (ends with [x]).

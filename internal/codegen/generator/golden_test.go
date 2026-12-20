@@ -60,7 +60,11 @@ const goldenTypesBundle = `{
         "kind": "primitive-type",
         "fhirVersion": "4.0.1",
         "abstract": false,
-        "snapshot": {"element": [{"path": "string", "min": 0, "max": "1"}]}
+        "snapshot": {"element": [
+          {"path": "string", "min": 0, "max": "1"},
+          {"path": "string.value", "min": 0, "max": "1", "representation": ["xmlAttr"],
+           "type": [{"code": "http://hl7.org/fhirpath/System.String"}]}
+        ]}
       }
     },
     {
@@ -89,7 +93,7 @@ const goldenTypesBundle = `{
         "snapshot": {
           "element": [
             {"path": "Element", "min": 0, "max": "*"},
-            {"path": "Element.id", "min": 0, "max": "1", "type": [{"code": "string"}]}
+            {"path": "Element.id", "min": 0, "max": "1", "representation": ["xmlAttr"], "type": [{"code": "string"}]}
           ]
         }
       }
@@ -538,6 +542,77 @@ func TestBuilderFieldNameAvoidsKeywords(t *testing.T) {
 		// The unescaped form is a syntax error, so its absence is the real check.
 		if strings.Contains(text, "\trange *Range\n") {
 			t.Errorf("%s: a builder field is named after a keyword", module)
+		}
+	}
+}
+
+// TestXMLExtensionChildComesFromTheDefinition renames the extension child of
+// Element in the fixture and checks the XML helpers follow: neither the Go field
+// nor the wire name of what a primitive carries is written in the generator
+// (NUCLEO rule 5). Element.extension becomes Element.extra, of the type Extra.
+func TestXMLExtensionChildComesFromTheDefinition(t *testing.T) {
+	types := strings.Replace(goldenTypesBundle,
+		`{"path": "Element.id", "min": 0, "max": "1", "representation": ["xmlAttr"], "type": [{"code": "string"}]}`,
+		`{"path": "Element.id", "min": 0, "max": "1", "representation": ["xmlAttr"], "type": [{"code": "string"}]},
+            {"path": "Element.extra", "min": 0, "max": "*", "type": [{"code": "Extra"}]}`, 1)
+	if types == goldenTypesBundle {
+		t.Fatal("test bug: the fixture has no Element.id to put the extension next to")
+	}
+	extra := `{
+      "resource": {
+        "resourceType": "StructureDefinition",
+        "id": "Extra",
+        "url": "http://hl7.org/fhir/StructureDefinition/Extra",
+        "name": "Extra",
+        "type": "Extra",
+        "kind": "complex-type",
+        "fhirVersion": "4.0.1",
+        "abstract": false,
+        "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Element",
+        "snapshot": {
+          "element": [
+            {"path": "Extra", "min": 0, "max": "*"},
+            {"path": "Extra.id", "min": 0, "max": "1", "representation": ["xmlAttr"], "type": [{"code": "string"}]},
+            {"path": "Extra.extra", "min": 0, "max": "*", "type": [{"code": "Extra"}]}
+          ]
+        }
+      }
+    },
+    `
+	types = strings.Replace(types, `{
+      "resource": {
+        "resourceType": "StructureDefinition",
+        "id": "Element",`, extra+`{
+      "resource": {
+        "resourceType": "StructureDefinition",
+        "id": "Element",`, 1)
+
+	specs := writeSpecs(t, map[string]string{
+		"profiles-types.json":     types,
+		"profiles-resources.json": goldenResourcesBundle,
+		"valuesets.json":          goldenValueSetsBundle,
+	})
+	out := t.TempDir()
+	gen := New(Config{SpecsDir: specs, OutputDir: out, PackageName: "probe", Version: "r4"})
+	if err := gen.LoadTypes(); err != nil {
+		t.Fatalf("LoadTypes: %v", err)
+	}
+	if err := gen.Generate(); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(out, "xml_helpers.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	for _, want := range []string{`xmlExtensionChild = "extra"`, `elem.Extra`, `var ext Extra`} {
+		if !strings.Contains(src, want) {
+			t.Errorf("the XML helpers do not follow the definition: %q is missing", want)
+		}
+	}
+	for _, bad := range []string{`elem.Extension`, `"extension"`, `var ext Extension`} {
+		if strings.Contains(src, bad) {
+			t.Errorf("the XML helpers hardcode %q", bad)
 		}
 	}
 }

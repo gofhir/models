@@ -367,7 +367,9 @@ func (u *UnknownResource) UnmarshalJSON(data []byte) error {
 	raw := make(json.RawMessage, len(data))
 	copy(raw, data)
 
-	u.Type, u.Raw, u.id, u.meta, u.edited = resourceType, raw, head.Id, head.Meta, false
+	// The whole receiver is replaced: what an earlier read left (the RawXML of an XML
+	// read, an id the new document does not have) is not part of this resource.
+	*u = UnknownResource{Type: resourceType, Raw: raw, id: head.Id, meta: head.Meta}
 	return nil
 }
 
