@@ -17,6 +17,14 @@
 * `xml.Unmarshal` into an `UnknownResource` captures the element with the same checks; a decode replaces the whole receiver.
 * Known losses of `encoding/xml`, not checked by this package: duplicate attributes, a misplaced or malformed `<?xml?>` declaration, reserved processing-instruction targets and namespace bindings, empty or whitespace-only CDATA, and character references to surrogates, which arrive as U+FFFD (golang/go#68295, #65691, #68460, #68499, #68296, #68293, #84231).
 
+## [2.11.0](https://github.com/gofhir/models/compare/r5/v2.10.0...r5/v2.11.0) (2026-12-20)
+
+
+### Features
+
+* the XML narrative keeps the author's XHTML and rejects ill-formed div content ([#105](https://github.com/gofhir/models/issues/105)) ([7fdb180](https://github.com/gofhir/models/commit/7fdb18014a39fea572e9ade65114eec16e7c6c36)), closes [#94](https://github.com/gofhir/models/issues/94) [#95](https://github.com/gofhir/models/issues/95) [#96](https://github.com/gofhir/models/issues/96) [#97](https://github.com/gofhir/models/issues/97) [#102](https://github.com/gofhir/models/issues/102)
+* the XML reader rejects what FHIR forbids and reports what it tolerates ([#107](https://github.com/gofhir/models/issues/107)) ([4bb3b18](https://github.com/gofhir/models/commit/4bb3b18de37bd5c41c71d69ff4587fc5500ba975)), closes [#92](https://github.com/gofhir/models/issues/92) [#93](https://github.com/gofhir/models/issues/93) [#98](https://github.com/gofhir/models/issues/98) [#99](https://github.com/gofhir/models/issues/99) [#100](https://github.com/gofhir/models/issues/100) [#101](https://github.com/gofhir/models/issues/101) [#103](https://github.com/gofhir/models/issues/103)
+
 ## [2.10.0](https://github.com/gofhir/models/compare/r5/v2.9.0...r5/v2.10.0) (2026-10-14)
 
 
