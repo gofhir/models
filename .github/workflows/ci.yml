@@ -195,6 +195,18 @@ jobs:
       - name: Fetch and verify examples
         run: scripts/fetch-examples.sh
 
+      # The XML oracle derives its expectations from the StructureDefinitions, so
+      # this job needs the pinned specs too. Those tests fail rather than skip when
+      # specs/ is missing: an oracle that silently does not run checks nothing.
+      - name: Cache FHIR specs
+        uses: actions/cache@v4
+        with:
+          path: specs
+          key: specs-${{ hashFiles('specs.lock') }}
+
+      - name: Fetch and verify specs
+        run: scripts/fetch-specs.sh
+
       - name: Round-trip the corpus
         working-directory: conformance
         run: go test -timeout 20m ./...

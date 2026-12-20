@@ -15,7 +15,7 @@ El 001 se unió a main el 17-12-2026 como 7fdb180 (PR #105) y cerró #94, #95, #
 3. Hecho (18-12-2026): implementación (paso 6). Generador, plantillas y r4/r4b/r5 regenerados; tests de `conformance` en verde (206 s, 727 MB); `-race` de los tres módulos en verde; lint 2.11.4 limpio; fuzz 60 s sin fallas. Dos tests corregidos por Opus: E8 usa objetos JSON (el escaneo no cuenta arreglos, frente D) y la captura de `UnknownResource` usa un atributo en vez de texto (E5).
 4. Hecho (19-12-2026), paso 7: benchmark en presupuesto, 25/25 mutaciones muertas, comparación con HL7 sin diferencias inesperadas (registro del plan).
 5. Hecho (19-12-2026), paso 8: code review de Codex en tres rondas (11, 5 y 3 hallazgos). La ronda 3 no convergió: sus tres hallazgos (etiqueta de inicio de `EncodeElement`) ya estaban en main; el usuario decidió cerrar y llevarlos a un issue aparte.
-6. Paso 9: ADR 002, CHANGELOG, golang/go#84231 publicado. Verificación final y, con el OK del usuario, commit, PR y el issue de seguimiento.
+6. Hecho (19-12-2026), paso 9: verificación final en verde; commit 14425d6, PR #107 (cierra #92, #93, #98, #99, #100, #101, #103); issue de seguimiento #108 (etiqueta de inicio de EncodeElement); golang/go#84231. El primer CI falló en Conformance: el job no descargaba `specs/` y el oráculo XML la necesita (falla en vez de saltarse, a propósito); se agregó el paso de specs al job. Falta: CI en verde y merge con el OK del usuario.
 
 **Pendientes fuera del incremento:**
 - En `internal/codegen/analyzer`, golangci-lint 2.15 da 6 `goconst`. El CI usa la 2.11.4.
