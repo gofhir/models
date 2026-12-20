@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## [2.11.0](https://github.com/gofhir/models/compare/r4/v2.10.0...r4/v2.11.0) (2026-12-20)
+
 
 ### Features
 
+* the XML narrative keeps the author's XHTML and rejects ill-formed div content ([#105](https://github.com/gofhir/models/issues/105)) ([7fdb180](https://github.com/gofhir/models/commit/7fdb18014a39fea572e9ade65114eec16e7c6c36)), closes [#94](https://github.com/gofhir/models/issues/94) [#95](https://github.com/gofhir/models/issues/95) [#96](https://github.com/gofhir/models/issues/96) [#97](https://github.com/gofhir/models/issues/97) [#102](https://github.com/gofhir/models/issues/102)
+* the XML reader rejects what FHIR forbids and reports what it tolerates ([#107](https://github.com/gofhir/models/issues/107)) ([4bb3b18](https://github.com/gofhir/models/commit/4bb3b18de37bd5c41c71d69ff4587fc5500ba975)), closes [#92](https://github.com/gofhir/models/issues/92) [#93](https://github.com/gofhir/models/issues/93) [#98](https://github.com/gofhir/models/issues/98) [#99](https://github.com/gofhir/models/issues/99) [#100](https://github.com/gofhir/models/issues/100) [#101](https://github.com/gofhir/models/issues/101) [#103](https://github.com/gofhir/models/issues/103)
 * `UnmarshalResourceXMLReport` reads like `UnmarshalResourceXML` and also returns the findings the reader tolerates (`XMLIssue`, `XMLIssueKind`: unknown element, unknown attribute, duplicate element, out-of-order element, processing instruction, unwrapped resource), each with its location and offset.
 
 ### Behavior changes (the XML reader is stricter)
